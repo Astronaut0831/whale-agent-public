@@ -38,7 +38,7 @@ powershell -File tools\set-runtime.ps1 -SessionId "<SESSION_ID>" -MemoryToken "<
   "private": true,
   "dsh": { "profile": { "bundles": ["@deepseek-ai/dsh-base"] } },
   "dependencies": {
-    "@deepseek-ai/dsh-host-webserver": "0.2.1-rc.2",
+    "@deepseek-ai/dsh-host-webserver": "0.3.0-rc.2",
     "@whale/platform-adapter": "link:<REPO>/plugins/platform-adapter"
   }
 }

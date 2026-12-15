@@ -6,6 +6,7 @@
     "type": "commonjs",
     "scripts": {
         "start": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/start-all.ps1",
+        "setup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-public.ps1",
         "doctor": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/p4-healthcheck.ps1",
         "test": "node scripts/test-new.mjs",
         "check:slang": "node tools/check-slang-runtime.mjs",

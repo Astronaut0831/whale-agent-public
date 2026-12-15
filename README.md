@@ -5,6 +5,9 @@ DSH-native 多端陪伴机器人：微信、QQ、GUI 共用同一套人格与长
 > 状态：**自托管，不是克隆即用**。
 > 目标平台：Windows 10/11 + DSH 0.3.x + 微信 4.x + SnowLuma OneBot。
 > 微信走本机 UI/DB bridge；QQ 走个人号 SnowLuma transport-only。
+>
+> **第一次使用：看 [INSTALL.md](INSTALL.md)，按 5 步启动。**
+> **本地 AI 模块（ComfyUI / FLUX / TTS / aimodels MCP）不在本仓库，属于可选的独立部署，见 [LOCAL-AI.md](docs/LOCAL-AI.md)。**
 
 ## 架构
 
@@ -26,6 +29,14 @@ DSH-native 多端陪伴机器人：微信、QQ、GUI 共用同一套人格与长
 - 官方 QQ 插件已停用，避免第二套 agent
 
 ## 快速开始
+
+> 更完整的 Windows 安装步骤、依赖说明和常见问题见 [INSTALL.md](INSTALL.md)。最短路径：
+
+```powershell
+npm run setup
+# 编辑 config.json 并按 docs/PROFILES.md 准备四个 DSH profile
+npm start
+```
 
 ### 1. 配置
 
@@ -141,6 +152,8 @@ CI 在 Ubuntu 和 Windows 上使用 Node 24。真实平台验收见 [ACCEPTANCE.
 ## 文档
 
 - [记忆路线图](docs/architecture/MEMORY-ROADMAP.md)
+- [安装指南](INSTALL.md)
+- [本地 AI 模块边界](docs/LOCAL-AI.md)
 - [Profiles](docs/PROFILES.md)
 - [Gateway](docs/GATEWAY.md)
 - [记忆理论对照](docs/memory-vs-brain.md)
