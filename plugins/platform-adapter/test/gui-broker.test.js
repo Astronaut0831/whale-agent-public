@@ -17,7 +17,7 @@ function item({ seq = 10, response = '', running = false, updated = 1000, prompt
     updatedAt: updated,
     projections: {
       asOfSeq: seq,
-      values: { turnOutline: [{ turn: 1, seq, prompt, response }] },
+      values: {},
     },
   };
 }
@@ -28,7 +28,7 @@ test('extractTokenFromLog', () => {
   assert.equal(extractTokenFromLog('no token'), '');
 });
 
-test('prompt sends args.request and reads turnOutline reply', async () => {
+test('prompt sends args.request and reads session/page reply without turnOutline', async () => {
   let phase = 'before';
   const calls = [];
   const fetchImpl = async (url, opts = {}) => {
@@ -116,14 +116,14 @@ test('serializes concurrent prompts', async () => {
   assert.deepEqual(order, ['prompt1', 'prompt2']);
 });
 
-test('does not send truncated turnOutline preview when full reply is unavailable', async () => {
+test('does not send a reply when full page reply is unavailable', async () => {
   let phase = 'before';
   const fetchImpl = async (url) => {
     if (String(url).includes('/?token=')) return json({}, { getSetCookie: () => ['dsh-auth=x'] });
     if (String(url).endsWith('/api/session/list')) {
       const item = phase === 'before'
-        ? { sessionId: 'target', running: false, updatedAt: 1000, projections: { asOfSeq: 10, values: { turnOutline: [] } } }
-        : { sessionId: 'target', running: false, updatedAt: 2000, projections: { asOfSeq: 20, values: { turnOutline: [{ turn: 1, seq: 20, response: '这是预览…' }] } } };
+        ? { sessionId: 'target', running: false, updatedAt: 1000, projections: { asOfSeq: 10, values: {} } }
+        : { sessionId: 'target', running: false, updatedAt: 2000, projections: { asOfSeq: 20, values: {} } };
       return serverResponse({ items: [item] });
     }
     if (String(url).endsWith('/api/session/prompt')) {

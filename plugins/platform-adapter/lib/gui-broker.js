@@ -81,18 +81,18 @@ export function createGuiBroker({
     return items.find((x) => x && x.sessionId === sessionId) || null;
   }
 
-  // turnOutline.response 是界面预览（120 字 + 省略号），不能当正文发出去。
-  // 这里从 session/page 读本轮最后一条 assistant/message 的完整文本。
-  async function readFullReply(throughSeq, turnSeq) {
+  // DSH 0.3 no longer returns turnOutline from session/list. Poll asOfSeq and
+  // read the full reply from session/page by assistant/message after the prompt.
+  async function readFullReply(throughSeq, afterSeq) {
     const cut = Number(throughSeq || 0);
-    if (!cut) return '';
+    if (!cut) return { text: '', turn: 0 };
     try {
       const page = await rpc('session/page', {
         request: {
           address: { kind: 'session', sessionId },
           throughSeq: cut,
           beforeSeq: cut + 1,
-          maxMessages: 30,
+          maxMessages: 80,
         },
       });
       const records = (page && page.records) || [];
@@ -100,18 +100,19 @@ export function createGuiBroker({
       for (const rec of records) {
         const ev = rec && rec.event;
         if (!ev || ev.type !== 'assistant/message') continue;
-        if (Number(ev.seq || 0) < Number(turnSeq || 0)) continue;
+        if (Number(ev.seq || 0) <= Number(afterSeq || 0)) continue;
         found = ev;
       }
-      if (!found) return '';
+      if (!found) return { text: '', turn: 0 };
       const content = found.data && found.data.message && found.data.message.content;
-      return (Array.isArray(content) ? content : [])
+      const text = (Array.isArray(content) ? content : [])
         .filter((b) => b && b.type === 'text' && b.text)
         .map((b) => String(b.text))
         .join('\n')
         .trim();
+      return { text, turn: Number(found.data && found.data.turn) || 0 };
     } catch {
-      return '';
+      return { text: '', turn: 0 };
     }
   }
 
@@ -129,7 +130,6 @@ export function createGuiBroker({
     const before = await listTarget();
     if (!before) throw new Error('gui broker: target session not visible');
     const beforeSeq = Number((before.projections && before.projections.asOfSeq) || 0);
-    const beforeUpdated = Number(before.updatedAt || 0);
     const requestId = rpcId();
     const value = await rpc('session/prompt', {
       request: {
@@ -151,18 +151,14 @@ export function createGuiBroker({
       const item = await listTarget();
       if (!item) continue;
       const seq = Number((item.projections && item.projections.asOfSeq) || 0);
-      const updated = Number(item.updatedAt || 0);
-      const outline = (item.projections && item.projections.values && item.projections.values.turnOutline) || [];
-      const fresh = outline.filter((t) => Number(t.seq || 0) > beforeSeq);
-      const last = fresh[fresh.length - 1] || outline[outline.length - 1];
-      if (!item.running && updated >= beforeUpdated && last && String(last.response || '').trim()) {
-        const full = await readFullReply(seq, last.seq);
-        if (!full) throw new Error('gui broker: full reply unavailable');
+      if (!item.running && seq > beforeSeq) {
+        const full = await readFullReply(seq, beforeSeq);
+        if (!full.text) throw new Error('gui broker: full reply unavailable');
         return {
-          text: String(full).trim(),
+          text: full.text,
           sessionId,
-          turn: last.turn,
-          seq: last.seq,
+          turn: full.turn,
+          seq,
           requestId,
           traceId,
         };
