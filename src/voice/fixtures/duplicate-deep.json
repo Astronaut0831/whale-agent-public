@@ -1,0 +1,10 @@
+{
+  "personality": {
+    "traits": [
+      {
+        "trait": "first",
+        "trait": "second"
+      }
+    ]
+  }
+}

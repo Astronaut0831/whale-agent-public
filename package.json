@@ -1,0 +1,40 @@
+{
+    "name": "whale-girl-bot",
+    "version": "4.0.0",
+    "private": false,
+    "description": "鲸鲸 —— DSH-native WeChat companion with long-term memory",
+    "type": "commonjs",
+    "scripts": {
+        "start": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/start-all.ps1",
+        "doctor": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/p4-healthcheck.ps1",
+        "test": "node scripts/test-new.mjs",
+        "check:slang": "node tools/check-slang-runtime.mjs",
+        "data:report": "node tools/data-retention-report.js",
+        "data:prune": "node tools/prune-logs.js",
+        "memory:identity-migrate": "node tools/memory-identity-migrate.js",
+        "acceptance": "node tools/acceptance/run.mjs",
+        "package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-source.ps1",
+        "bump": "node scripts/bump-version.js"
+    },
+    "engines": {
+        "node": ">=22"
+    },
+    "keywords": [
+        "deepseek",
+        "dsh",
+        "chatbot",
+        "wechat",
+        "wechat-bot",
+        "memory",
+        "llm"
+    ],
+    "license": "MIT",
+    "author": "",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/Astronaut0831/whale-agent-public"
+    },
+    "dependencies": {
+        "playwright-core": "^1.65.2"
+    }
+}

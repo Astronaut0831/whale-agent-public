@@ -1,0 +1,212 @@
+[
+  {
+    "id": "P01",
+    "category": "health",
+    "query": "我怕吃药你知道的",
+    "expected": ["用户怕吃药"],
+    "negative": false
+  },
+  {
+    "id": "P02",
+    "category": "health",
+    "query": "生病了不习惯吃药",
+    "expected": ["不习惯吃药"],
+    "negative": false
+  },
+  {
+    "id": "P03",
+    "category": "person",
+    "query": "余欣宜是谁",
+    "expected": ["余欣宜"],
+    "negative": false
+  },
+  {
+    "id": "P04",
+    "category": "person",
+    "query": "余欣宜在哪个学校读书",
+    "expected": ["集美大学"],
+    "negative": false
+  },
+  {
+    "id": "P05",
+    "category": "achievement",
+    "query": "数学竞赛省一",
+    "expected": ["省一第37名", "省一37名", "37名"],
+    "negative": false
+  },
+  {
+    "id": "P06",
+    "category": "achievement",
+    "query": "主人的数学竞赛名次",
+    "expected": ["37名"],
+    "negative": false
+  },
+  {
+    "id": "P07",
+    "category": "identity",
+    "query": "主人是哪个学校的",
+    "expected": ["复旦大一"],
+    "negative": false
+  },
+  {
+    "id": "P08",
+    "category": "preference",
+    "query": "主人是东方厨吗",
+    "expected": ["东方厨"],
+    "negative": false
+  },
+  {
+    "id": "P09",
+    "category": "relation",
+    "query": "大肥鱼是什么梗",
+    "expected": ["大肥鱼"],
+    "negative": false
+  },
+  {
+    "id": "P10",
+    "category": "preference",
+    "query": "主人有PS吗",
+    "expected": ["没有PS"],
+    "negative": false
+  },
+  {
+    "id": "P11",
+    "category": "time",
+    "query": "主人最近期中焦虑",
+    "expected": ["期中", "焦虑"],
+    "negative": false
+  },
+  {
+    "id": "P12",
+    "category": "habit",
+    "query": "主人晚上熬夜吗",
+    "expected": ["熬夜"],
+    "negative": false
+  },
+  {
+    "id": "P13",
+    "category": "identity",
+    "query": "她叫什么名字",
+    "expected": ["她叫鲸", "名字源于"],
+    "negative": false
+  },
+  {
+    "id": "P14",
+    "category": "habit",
+    "query": "主人用111测试她",
+    "expected": ["111"],
+    "negative": false
+  },
+  {
+    "id": "P15",
+    "category": "academic",
+    "query": "数分想拿A",
+    "expected": ["数分想拿 A"],
+    "negative": false
+  },
+  {
+    "id": "P16",
+    "category": "trivia",
+    "query": "复旦校徽日换成⑨",
+    "expected": ["校徽"],
+    "negative": false
+  },
+  {
+    "id": "P17",
+    "category": "person",
+    "query": "康神是谁",
+    "expected": ["康神"],
+    "negative": false
+  },
+  {
+    "id": "P18",
+    "category": "trivia",
+    "query": "DeepSeek创始人叫什么",
+    "expected": ["梁文峰"],
+    "negative": false
+  },
+  {
+    "id": "P19",
+    "category": "habit",
+    "query": "主人让她多学梗",
+    "expected": ["蹲B站"],
+    "negative": false
+  },
+  {
+    "id": "P20",
+    "category": "relation",
+    "query": "她和主人约定别三点多熬夜",
+    "expected": ["三点"],
+    "negative": false
+  },
+  {
+    "id": "P21",
+    "category": "boundary",
+    "query": "主人说头像昵称不等于现实",
+    "expected": ["头像昵称"],
+    "negative": false
+  },
+  {
+    "id": "P22",
+    "category": "identity",
+    "query": "她的记忆模块是谁写的",
+    "expected": ["记忆模块由主人编写"],
+    "negative": false
+  },
+  {
+    "id": "P23",
+    "category": "capability",
+    "query": "她有文件工具吗",
+    "expected": ["没文件工具"],
+    "negative": false
+  },
+  {
+    "id": "P24",
+    "category": "trivia",
+    "query": "空碗要饭梗",
+    "expected": ["空碗"],
+    "negative": false
+  },
+  {
+    "id": "P25",
+    "category": "preference",
+    "query": "主人要求不写if",
+    "expected": ["不写 if"],
+    "negative": false
+  },
+  {
+    "id": "N01",
+    "category": "negative",
+    "query": "火星天气怎么样",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "N02",
+    "category": "negative",
+    "query": "量子色动力学公式",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "N03",
+    "category": "negative",
+    "query": "明天股票涨吗",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "N04",
+    "category": "negative",
+    "query": "主人养猫吗",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "N05",
+    "category": "negative",
+    "query": "她喜欢吃什么水果",
+    "expected": [],
+    "negative": true
+  }
+]

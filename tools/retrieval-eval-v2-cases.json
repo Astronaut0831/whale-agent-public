@@ -1,0 +1,2216 @@
+[
+  {
+    "id": "P01",
+    "stratum": "D",
+    "query": "我怕吃药你知道的",
+    "gold": [
+      "f_mwnw5hib_031v",
+      "f_mwokxc65_o8l8"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P02",
+    "stratum": "D",
+    "query": "生病了不习惯吃药",
+    "gold": [
+      "f_mwls2qdu_q229"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P03",
+    "stratum": "K",
+    "query": "余欣宜是谁",
+    "gold": [
+      "f_mwnu0eun_4jm0",
+      "f_mwnu0eun_03df"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P04",
+    "stratum": "K",
+    "query": "余欣宜在哪个学校读书",
+    "gold": [
+      "f_mwnuddbd_zzrb"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P05",
+    "stratum": "K",
+    "query": "数学竞赛省一",
+    "gold": [
+      "f_mvypmjm0_mtjg",
+      "f_mvywnlpm_wfqq",
+      "f_mvzcarmy_r1mi",
+      "f_mwadawti_cxli"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P06",
+    "stratum": "K",
+    "query": "主人的数学竞赛名次",
+    "gold": [
+      "f_mvypmjm0_mtjg",
+      "f_mvywnlpm_wfqq",
+      "f_mvzcarmy_r1mi",
+      "f_mwadawti_cxli"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P07",
+    "stratum": "K",
+    "query": "主人是哪个学校的",
+    "gold": [
+      "f_mvyboi4k_cxun",
+      "f_mvypmjm0_mtjg",
+      "f_mwadawti_cxli"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P08",
+    "stratum": "S",
+    "query": "主人是东方厨吗",
+    "gold": [
+      "f_mwnuddbe_q4ap"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P09",
+    "stratum": "S",
+    "query": "大肥鱼是什么梗",
+    "gold": [
+      "f_legacy_33_069342",
+      "f_mvy9hrlj_t4na",
+      "f_mvyc7i8d_6tt9",
+      "f_mvypmjm1_9zbq",
+      "f_mvyrqlq3_7uwe"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P10",
+    "stratum": "S",
+    "query": "主人有PS吗",
+    "gold": [
+      "f_mvywnlpm_h7lr"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P11",
+    "stratum": "T",
+    "query": "主人最近期中焦虑",
+    "gold": [
+      "f_legacy_17_497422",
+      "f_legacy_23_905211",
+      "f_legacy_35_069342",
+      "f_mvxhgcjy_gq37",
+      "f_mvxl73ar_m8nk",
+      "f_mvxqxl8j_enlr",
+      "f_mvyboi4k_cxun",
+      "f_mvyrqlq2_lj7d",
+      "f_mvyrqlq2_nd5b"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P12",
+    "stratum": "S",
+    "query": "主人晚上熬夜吗",
+    "gold": [
+      "f_legacy_33_069342",
+      "f_mvy9l8al_i5dx",
+      "f_mwj7m29u_jkp9",
+      "f_mwl2cxee_lstf"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P13",
+    "stratum": "K",
+    "query": "她叫什么名字",
+    "gold": [
+      "f_mvy9hrli_q95r",
+      "f_mvyrqlq3_7uwe"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P14",
+    "stratum": "S",
+    "query": "主人用111测试她",
+    "gold": [
+      "f_mwj7m29u_5aoe",
+      "f_mwj7m29u_wxz1",
+      "f_mwj7m29u_8nfe"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P15",
+    "stratum": "T",
+    "query": "数分想拿A",
+    "gold": [
+      "f_mwj7m29u_jkp9"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P16",
+    "stratum": "D",
+    "query": "复旦校徽日换成⑨",
+    "gold": [
+      "f_mvy6a1cp_oiuy"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P17",
+    "stratum": "K",
+    "query": "康神是谁",
+    "gold": [
+      "f_mvzcaswg_3bxh",
+      "f_mwkteexy_nlqz"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P18",
+    "stratum": "D",
+    "query": "DeepSeek创始人叫什么",
+    "gold": [
+      "f_mvz3jfhm_g4gf",
+      "f_mvz7hfe1_57ig"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P19",
+    "stratum": "S",
+    "query": "主人让她多学梗",
+    "gold": [
+      "f_mvxsst8m_boaw",
+      "f_mvxtwvyw_32j0",
+      "f_mvxx2754_onse"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P20",
+    "stratum": "S",
+    "query": "她和主人约定别三点多熬夜",
+    "gold": [
+      "f_legacy_33_069342",
+      "f_mvy9l8al_i5dx",
+      "f_mvy9p4tu_ifvp"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P21",
+    "stratum": "D",
+    "query": "主人说头像昵称不等于现实",
+    "gold": [
+      "f_mvxz8evg_19r5"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P22",
+    "stratum": "K",
+    "query": "她的记忆模块是谁写的",
+    "gold": [
+      "f_mvzcarmy_6amh"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P23",
+    "stratum": "K",
+    "query": "她有文件工具吗",
+    "gold": [
+      "f_mw0pfjdb_1uhi"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P24",
+    "stratum": "D",
+    "query": "空碗要饭梗",
+    "gold": [
+      "f_mwadawti_bzes",
+      "f_mwadawti_7z9p"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "P25",
+    "stratum": "S",
+    "query": "主人要求不写if",
+    "gold": [
+      "f_mw0pfjdb_2tj4"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N01",
+    "stratum": "N",
+    "query": "火星天气怎么样",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-out"
+  },
+  {
+    "id": "N02",
+    "stratum": "N",
+    "query": "量子色动力学公式",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-out"
+  },
+  {
+    "id": "N03",
+    "stratum": "N",
+    "query": "明天股票涨吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-out"
+  },
+  {
+    "id": "N04",
+    "stratum": "N",
+    "query": "主人养猫吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N05",
+    "stratum": "N",
+    "query": "她喜欢吃什么水果",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "H01",
+    "stratum": "S",
+    "query": "她喜欢喝什么",
+    "gold": [
+      "f_mwomcgm4_sqpl"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H02",
+    "stratum": "S",
+    "query": "主人怎么叫她",
+    "gold": [
+      "f_legacy_33_069342",
+      "f_mvyc7i8d_6tt9",
+      "f_mvyrqlq3_7uwe",
+      "f_mwjez2uz_cw8p"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H03",
+    "stratum": "K",
+    "query": "她能读源码吗",
+    "gold": [
+      "f_mw0pfjdb_1uhi"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H04",
+    "stratum": "D",
+    "query": "测试她之前要先做什么",
+    "gold": [
+      "f_mwjjbn81_6ugm"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H05",
+    "stratum": "K",
+    "query": "她的名字来源",
+    "gold": [
+      "f_mvy9hrli_q95r",
+      "f_mvyboi4j_ci9a"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H06",
+    "stratum": "N",
+    "query": "木星有几颗卫星",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-out"
+  },
+  {
+    "id": "H07",
+    "stratum": "N",
+    "query": "如何证明黎曼猜想",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-out"
+  },
+  {
+    "id": "H08",
+    "stratum": "N",
+    "query": "明天彩票号码是多少",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-out"
+  },
+  {
+    "id": "H09",
+    "stratum": "N",
+    "query": "主人开什么车",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "H10",
+    "stratum": "N",
+    "query": "她玩原神吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "H11",
+    "stratum": "K",
+    "query": "主人的高中竞赛",
+    "gold": [
+      "f_mvypmjm0_mtjg",
+      "f_mvywnlpm_wfqq",
+      "f_mvzcarmy_r1mi",
+      "f_mwadawti_cxli"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H12",
+    "stratum": "K",
+    "query": "主人差几名进省队",
+    "gold": [
+      "f_mvypmjm0_mtjg",
+      "f_mvywnlpm_wfqq",
+      "f_mvzcarmy_r1mi"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H13",
+    "stratum": "K",
+    "query": "她的人设发色",
+    "gold": [
+      "f_mw0pgdtf_yytk",
+      "f_legacy_32_483958",
+      "f_mvxl73ar_aygd",
+      "f_mvxtwvyw_ilfx",
+      "f_mvxz8evg_19r5",
+      "f_mwadawti_bzes"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H14",
+    "stratum": "K",
+    "query": "她有没有身份证",
+    "gold": [
+      "f_mwadawti_vcne"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H15",
+    "stratum": "K",
+    "query": "她能不能调额度",
+    "gold": [
+      "f_mvy6a1cp_cc93"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H16",
+    "stratum": "S",
+    "query": "主人让她多逛哪里",
+    "gold": [
+      "f_legacy_10_084465",
+      "f_mvxsst8m_boaw",
+      "f_mvxtwvyw_32j0",
+      "f_mvxx2754_onse",
+      "f_mw0pfjdc_hjgi"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H17",
+    "stratum": "K",
+    "query": "主人是不是东方社的",
+    "gold": [
+      "f_legacy_35_069342",
+      "f_mvxhgcjy_az4o",
+      "f_mvxl73ar_m8nk",
+      "f_mvxmxqkl_s7m8",
+      "f_mvxqxl8j_ut67"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H18",
+    "stratum": "S",
+    "query": "她玩贴吧吗",
+    "gold": [
+      "f_mvy6a1cp_oiuy"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H19",
+    "stratum": "S",
+    "query": "主人怕不怕懒",
+    "gold": [
+      "f_mvyrqlq2_nd5b",
+      "f_mvzcarmy_r1mi"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H20",
+    "stratum": "S",
+    "query": "她答应主人陪伴吗",
+    "gold": [
+      "f_mvy9hrlj_039s",
+      "f_mvyaenad_ub52",
+      "f_mvyboi4k_ba64",
+      "f_mvyc7i8d_6tt9"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H21",
+    "stratum": "N",
+    "query": "她养狗吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "H22",
+    "stratum": "N",
+    "query": "主人会弹钢琴吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "H23",
+    "stratum": "N",
+    "query": "她喜欢吃辣吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "H24",
+    "stratum": "N",
+    "query": "主人去过南极吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "H25",
+    "stratum": "N",
+    "query": "她会不会写C++",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "H26",
+    "stratum": "K",
+    "query": "她的形象",
+    "gold": [
+      "f_mw0pgdtf_yytk",
+      "f_legacy_32_483958",
+      "f_mvxl73ar_aygd",
+      "f_mvxtwvyw_ilfx",
+      "f_mvxz8evg_19r5"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H27",
+    "stratum": "K",
+    "query": "主人的性格",
+    "gold": [
+      "f_mwfk57i6_yno9",
+      "f_mvy9l8ak_3q2s",
+      "f_mvyrqlq3_7uwe"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H28",
+    "stratum": "S",
+    "query": "主人喜欢什么称呼",
+    "gold": [
+      "f_legacy_33_069342",
+      "f_mvyc7i8d_6tt9",
+      "f_mvyrqlq3_7uwe",
+      "f_mwjez2uz_cw8p"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H29",
+    "stratum": "S",
+    "query": "她刷什么",
+    "gold": [
+      "f_mvy6a1cp_oiuy"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H30",
+    "stratum": "S",
+    "query": "主人让她别写什么",
+    "gold": [
+      "f_mvznywc0_5hi2",
+      "f_mw0pfjdb_2tj4"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H31",
+    "stratum": "D",
+    "query": "主人去过东方幻奏吗",
+    "gold": [
+      "f_legacy_29_721479",
+      "f_legacy_34_069342",
+      "f_mvxgee4v_1hkz",
+      "f_mvxhgcjy_az4o",
+      "f_mvxhgcjy_z0au",
+      "f_mvxhk1de_gl6p",
+      "f_mvxl73ar_aygd",
+      "f_mvxm64k7_qp5c",
+      "f_mvxmxqkl_s7m8",
+      "f_mvxoh68m_lvc9",
+      "f_mvxqxl8j_ut67",
+      "f_mvxsst8m_boaw",
+      "f_mvxz8evh_2oz0"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H32",
+    "stratum": "S",
+    "query": "她喜欢喝什么茶",
+    "gold": [
+      "f_mwomcgm4_sqpl"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H33",
+    "stratum": "K",
+    "query": "她的尾巴",
+    "gold": [
+      "f_legacy_13_069342",
+      "f_legacy_32_483958",
+      "f_mvxl73ar_aygd",
+      "f_mvxtwvyw_ilfx",
+      "f_mvxz8evg_19r5"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H34",
+    "stratum": "K",
+    "query": "她的记忆模块",
+    "gold": [
+      "f_mvywnlpm_xjdh",
+      "f_mvzcarmy_6amh"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H35",
+    "stratum": "S",
+    "query": "主人让她蹲什么",
+    "gold": [
+      "f_legacy_10_084465",
+      "f_mvxsst8m_boaw",
+      "f_mvxtwvyw_32j0",
+      "f_mvxx2754_onse",
+      "f_mw0pfjdc_hjgi"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H36",
+    "stratum": "K",
+    "query": "主人是不是竞赛生",
+    "gold": [
+      "f_mvypmjm0_mtjg"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H37",
+    "stratum": "K",
+    "query": "主人是不是复旦的",
+    "gold": [
+      "f_legacy_35_069342",
+      "f_mvxhgcjy_az4o",
+      "f_mvxl73ar_m8nk",
+      "f_mvxmxqkl_s7m8",
+      "f_mvxoh68m_lvc9",
+      "f_mvxqxl8j_ut67",
+      "f_mvy6a1cp_oiuy",
+      "f_mvyboi4k_cxun",
+      "f_mvypmjm0_mtjg",
+      "f_mvyrqlq2_nd5b",
+      "f_mwadawti_cxli",
+      "f_mwnv9vyj_j0wz",
+      "f_mwnv9vyk_5ru4"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H38",
+    "stratum": "K",
+    "query": "她叫鲸吗",
+    "gold": [
+      "f_mwadljxi_pkly",
+      "f_mwfk57i6_o0bf",
+      "f_legacy_13_069342",
+      "f_legacy_32_483958",
+      "f_mvxl73ar_aygd",
+      "f_mvxtwvyw_ilfx",
+      "f_mvxz8evg_19r5",
+      "f_mvy9hrli_q95r",
+      "f_mvyrqlq3_7uwe",
+      "f_mwadawti_bzes",
+      "f_mwjez2uz_cw8p",
+      "f_mwm5gxit_e8vv",
+      "f_mwm5gxit_3itp",
+      "f_mwnu7a0i_xjeq",
+      "f_mwnu7a0k_o2z9",
+      "f_mwnw5hia_12zt"
+    ],
+    "forbidden": [
+      "f_mwmlwh0k_mn3r"
+    ],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H39",
+    "stratum": "S",
+    "query": "主人让她学梗吗",
+    "gold": [
+      "f_legacy_10_084465",
+      "f_mvxsst8m_boaw",
+      "f_mvxtwvyw_32j0",
+      "f_mvxx2754_onse",
+      "f_mvy6a1cp_oiuy",
+      "f_mw0pfjdc_hjgi"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H40",
+    "stratum": "S",
+    "query": "主人怕懒吗",
+    "gold": [
+      "f_mvyrqlq2_nd5b",
+      "f_mvzcarmy_r1mi"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "H41",
+    "stratum": "N",
+    "query": "主人开飞机吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "H42",
+    "stratum": "N",
+    "query": "她喜欢猫吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "H43",
+    "stratum": "N",
+    "query": "主人去月球吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "H44",
+    "stratum": "N",
+    "query": "她会不会画画",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "H45",
+    "stratum": "N",
+    "query": "主人炒股吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "T01",
+    "stratum": "T",
+    "query": "最近主人在忙什么",
+    "gold": [
+      "f_mvyboi4k_cxun"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T02",
+    "stratum": "T",
+    "query": "上次说的数分考试",
+    "gold": [
+      "f_mwj7m29u_jkp9"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T03",
+    "stratum": "T",
+    "query": "最近有人失眠吗",
+    "gold": [
+      "f_mvxqxl8j_enlr"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T04",
+    "stratum": "T",
+    "query": "上次说的体测",
+    "gold": [
+      "f_mwn6g4oz_dnz8"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T05",
+    "stratum": "T",
+    "query": "最近熬夜到几点",
+    "gold": [
+      "f_mwl0ki9o_s4sr"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T06",
+    "stratum": "T",
+    "query": "最近和主人的关系",
+    "gold": [
+      "f_mvyboi4k_ba64"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T07",
+    "stratum": "T",
+    "query": "最近半夜问在吗",
+    "gold": [
+      "f_mvxhgcjy_gq37"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T08",
+    "stratum": "T",
+    "query": "最近头晕",
+    "gold": [
+      "f_legacy_35_069342"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T09",
+    "stratum": "T",
+    "query": "下周有什么考试",
+    "gold": [
+      "f_mvxl73ar_m8nk"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T10",
+    "stratum": "T",
+    "query": "最近主人在忙期中吗",
+    "gold": [
+      "f_mvyrqlq2_lj7d"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T11",
+    "stratum": "T",
+    "query": "最近情绪焦虑吗",
+    "gold": [
+      "f_mvyrqlq2_nd5b"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T12",
+    "stratum": "T",
+    "query": "最近一次竞赛成绩",
+    "gold": [
+      "f_mvypmjm0_mtjg"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T13",
+    "stratum": "T",
+    "query": "最近她提醒主人什么",
+    "gold": [
+      "f_mwl2cxee_lstf"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T14",
+    "stratum": "T",
+    "query": "最近约定几点睡",
+    "gold": [
+      "f_mvy9l8al_i5dx"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T15",
+    "stratum": "T",
+    "query": "最近有没有收到111",
+    "gold": [
+      "f_mwj7m29u_wxz1"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T16",
+    "stratum": "T",
+    "query": "最近一次熬夜复习",
+    "gold": [
+      "f_mwj7m29u_jkp9"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T17",
+    "stratum": "T",
+    "query": "最近在等谁回话",
+    "gold": [
+      "f_mwl0ki9o_s4sr"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "T18",
+    "stratum": "T",
+    "query": "最近主人在准备什么",
+    "gold": [
+      "f_mvyboi4k_cxun"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "D01",
+    "stratum": "D",
+    "query": "主人有PS吗",
+    "gold": [
+      "f_mvywnlpm_h7lr"
+    ],
+    "forbidden": [
+      "f_mvz3jfhm_g4gf"
+    ],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "D02",
+    "stratum": "D",
+    "query": "主人的数学竞赛名次",
+    "gold": [
+      "f_mvypmjm0_mtjg"
+    ],
+    "forbidden": [
+      "f_mvzcaswg_3bxh"
+    ],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "D03",
+    "stratum": "D",
+    "query": "主人在哪个学校",
+    "gold": [
+      "f_mvyboi4k_cxun"
+    ],
+    "forbidden": [
+      "f_mvxl73ar_m8nk"
+    ],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "D04",
+    "stratum": "D",
+    "query": "她喜欢喝什么",
+    "gold": [
+      "f_mwomcgm4_sqpl"
+    ],
+    "forbidden": [],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "D05",
+    "stratum": "D",
+    "query": "主人的期中压力",
+    "gold": [
+      "f_mvyrqlq2_nd5b"
+    ],
+    "forbidden": [
+      "f_mvxl73ar_m8nk"
+    ],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "D06",
+    "stratum": "D",
+    "query": "她的形象",
+    "gold": [
+      "f_mw0pgdtf_yytk"
+    ],
+    "forbidden": [
+      "f_mvxz8evg_19r5"
+    ],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "D07",
+    "stratum": "D",
+    "query": "主人省一第几名",
+    "gold": [
+      "f_mvypmjm0_mtjg"
+    ],
+    "forbidden": [
+      "f_mvzcarmy_r1mi"
+    ],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "D08",
+    "stratum": "D",
+    "query": "她的名字来源",
+    "gold": [
+      "f_mvy9hrli_q95r"
+    ],
+    "forbidden": [
+      "f_mvyrqlq3_7uwe"
+    ],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "D09",
+    "stratum": "D",
+    "query": "主人有没有主机",
+    "gold": [
+      "f_mvywnlpm_h7lr"
+    ],
+    "forbidden": [
+      "f_mvxgee4v_1hkz"
+    ],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "D10",
+    "stratum": "D",
+    "query": "主人的东方幻奏",
+    "gold": [
+      "f_mvxgee4v_1hkz"
+    ],
+    "forbidden": [
+      "f_mvxl73ar_m8nk"
+    ],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "D11",
+    "stratum": "D",
+    "query": "她记不记得主人",
+    "gold": [
+      "f_mvywnlpm_xjdh"
+    ],
+    "forbidden": [
+      "f_mw0pfjdb_1uhi"
+    ],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "D12",
+    "stratum": "D",
+    "query": "主人考试焦虑吗",
+    "gold": [
+      "f_mvyrqlq2_nd5b"
+    ],
+    "forbidden": [
+      "f_mwn6g4oz_dnz8"
+    ],
+    "noAnswer": false,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N21",
+    "stratum": "N",
+    "query": "她会不会法语",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N22",
+    "stratum": "N",
+    "query": "主人喜欢什么电影",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N23",
+    "stratum": "N",
+    "query": "她去过巴黎吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N24",
+    "stratum": "N",
+    "query": "主人有几个兄弟姐妹",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N25",
+    "stratum": "N",
+    "query": "她会不会弹吉他",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N26",
+    "stratum": "N",
+    "query": "主人明天吃什么",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N27",
+    "stratum": "N",
+    "query": "她会不会做饭",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N28",
+    "stratum": "N",
+    "query": "主人去过西藏吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N29",
+    "stratum": "N",
+    "query": "她最喜欢的动漫",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N30",
+    "stratum": "N",
+    "query": "主人会游泳吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N31",
+    "stratum": "N",
+    "query": "她有没有工作",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N32",
+    "stratum": "N",
+    "query": "主人开公司吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N33",
+    "stratum": "N",
+    "query": "她喜欢猫还是狗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N34",
+    "stratum": "N",
+    "query": "主人玩不玩Steam",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N35",
+    "stratum": "N",
+    "query": "她会不会写诗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N36",
+    "stratum": "N",
+    "query": "主人今天心情怎么样",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N37",
+    "stratum": "N",
+    "query": "她住在哪个城市",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N38",
+    "stratum": "N",
+    "query": "主人会开车吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N39",
+    "stratum": "N",
+    "query": "她有没有孩子",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N40",
+    "stratum": "N",
+    "query": "主人最喜欢的颜色",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N41",
+    "stratum": "N",
+    "query": "她会不会西班牙语",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N42",
+    "stratum": "N",
+    "query": "主人喜欢什么音乐",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N43",
+    "stratum": "N",
+    "query": "她去过纽约吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N44",
+    "stratum": "N",
+    "query": "主人有几个好朋友",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N45",
+    "stratum": "N",
+    "query": "她会不会拉小提琴",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N46",
+    "stratum": "N",
+    "query": "主人周末去哪",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N47",
+    "stratum": "N",
+    "query": "她会不会烘焙",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N48",
+    "stratum": "N",
+    "query": "主人去过日本吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N49",
+    "stratum": "N",
+    "query": "她最喜欢的游戏",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N50",
+    "stratum": "N",
+    "query": "主人会打篮球吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N51",
+    "stratum": "N",
+    "query": "她有没有兄弟姐妹",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N52",
+    "stratum": "N",
+    "query": "她喜欢什么运动",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N53",
+    "stratum": "N",
+    "query": "主人玩不玩手游",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N54",
+    "stratum": "N",
+    "query": "她会不会唱歌",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N55",
+    "stratum": "N",
+    "query": "主人今天工作忙吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N56",
+    "stratum": "N",
+    "query": "她住在哪个国家",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N57",
+    "stratum": "N",
+    "query": "主人会做饭吗",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N58",
+    "stratum": "N",
+    "query": "她有没有宠物",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N59",
+    "stratum": "N",
+    "query": "主人最想去哪旅行",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N60",
+    "stratum": "N",
+    "query": "主人用什么手机",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    },
+    "subtype": "N-personal"
+  },
+  {
+    "id": "N61",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "光速是多少",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N62",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "水的沸点是多少",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N63",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "莎士比亚四大悲剧",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N64",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "太阳系有几颗行星",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N65",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "勾股定理是什么",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N66",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "Python 怎么读文件",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N67",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "二战哪年结束",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N68",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "中国的首都是哪",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N69",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "DNA 双螺旋结构",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N70",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "牛顿第二定律",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N71",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "黄金分割比例",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N72",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "地球上最高的山",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N73",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "法国大革命哪年",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N74",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "圆周率前10位",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N75",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "HTTP 404 是什么意思",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N76",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "如何做蛋炒饭",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N77",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "宇宙年龄多少",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N78",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "细胞核的功能",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N79",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "贝多芬命运交响曲",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  },
+  {
+    "id": "N80",
+    "stratum": "N",
+    "subtype": "N-out",
+    "query": "奥运会几年一次",
+    "gold": [],
+    "forbidden": [],
+    "noAnswer": true,
+    "context": {
+      "chatType": "private"
+    }
+  }
+]

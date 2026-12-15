@@ -1,0 +1,5 @@
+{
+  "count": 187,
+  "updated": "2026-12-03",
+  "note": "Production-only silent catch baseline. Reduce this number when fixing; update only downward."
+}

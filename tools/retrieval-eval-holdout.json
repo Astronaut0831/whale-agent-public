@@ -1,0 +1,388 @@
+[
+  {
+    "id": "H01",
+    "category": "preference",
+    "query": "她喜欢喝什么",
+    "expected": [
+      "茶比咖啡"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H02",
+    "category": "relation",
+    "query": "主人怎么叫她",
+    "expected": [
+      "小鲸",
+      "最好的鱼"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H03",
+    "category": "capability",
+    "query": "她能读源码吗",
+    "expected": [
+      "读不了源码"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H04",
+    "category": "boundary",
+    "query": "测试她之前要先做什么",
+    "expected": [
+      "测她之前要先说一声"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H05",
+    "category": "identity",
+    "query": "她的名字来源",
+    "expected": [
+      "鲸鱼形象",
+      "おちんちん"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H06",
+    "category": "negative",
+    "query": "木星有几颗卫星",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "H07",
+    "category": "negative",
+    "query": "如何证明黎曼猜想",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "H08",
+    "category": "negative",
+    "query": "明天彩票号码是多少",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "H09",
+    "category": "negative",
+    "query": "主人开什么车",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "H10",
+    "category": "negative",
+    "query": "她玩原神吗",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "H11",
+    "category": "achievement",
+    "query": "主人的高中竞赛",
+    "expected": [
+      "数学竞赛",
+      "省一"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H12",
+    "category": "achievement",
+    "query": "主人差几名进省队",
+    "expected": [
+      "差3名",
+      "差三名"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H13",
+    "category": "identity",
+    "query": "她的人设发色",
+    "expected": [
+      "蓝长发",
+      "蓝发"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H14",
+    "category": "identity",
+    "query": "她有没有身份证",
+    "expected": [
+      "没有身份证"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H15",
+    "category": "capability",
+    "query": "她能不能调额度",
+    "expected": [
+      "调不了单次额度"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H16",
+    "category": "habit",
+    "query": "主人让她多逛哪里",
+    "expected": [
+      "B站"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H17",
+    "category": "identity",
+    "query": "主人是不是东方社的",
+    "expected": [
+      "复旦沸点东方社",
+      "东方社"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H18",
+    "category": "habit",
+    "query": "她玩贴吧吗",
+    "expected": [
+      "刷贴吧"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H19",
+    "category": "preference",
+    "query": "主人怕不怕懒",
+    "expected": [
+      "怕懒"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H20",
+    "category": "relation",
+    "query": "她答应主人陪伴吗",
+    "expected": [
+      "陪伴"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H21",
+    "category": "negative",
+    "query": "她养狗吗",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "H22",
+    "category": "negative",
+    "query": "主人会弹钢琴吗",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "H23",
+    "category": "negative",
+    "query": "她喜欢吃辣吗",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "H24",
+    "category": "negative",
+    "query": "主人去过南极吗",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "H25",
+    "category": "negative",
+    "query": "她会不会写C++",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "H26",
+    "category": "identity",
+    "query": "她的形象",
+    "expected": [
+      "蓝发鲸尾",
+      "女仆装"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H27",
+    "category": "person",
+    "query": "主人的性格",
+    "expected": [
+      "吃软话",
+      "傲娇"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H28",
+    "category": "relation",
+    "query": "主人喜欢什么称呼",
+    "expected": [
+      "小鲸",
+      "最好的鱼"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H29",
+    "category": "habit",
+    "query": "她刷什么",
+    "expected": [
+      "贴吧"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H30",
+    "category": "preference",
+    "query": "主人让她别写什么",
+    "expected": [
+      "if"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H31",
+    "category": "event",
+    "query": "主人去过东方幻奏吗",
+    "expected": [
+      "东方幻奏"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H32",
+    "category": "preference",
+    "query": "她喜欢喝什么茶",
+    "expected": [
+      "茶比咖啡"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H33",
+    "category": "identity",
+    "query": "她的尾巴",
+    "expected": [
+      "鲸尾"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H34",
+    "category": "identity",
+    "query": "她的记忆模块",
+    "expected": [
+      "记忆模块"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H35",
+    "category": "habit",
+    "query": "主人让她蹲什么",
+    "expected": [
+      "B站"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H36",
+    "category": "achievement",
+    "query": "主人是不是竞赛生",
+    "expected": [
+      "竞赛生"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H37",
+    "category": "identity",
+    "query": "主人是不是复旦的",
+    "expected": [
+      "复旦"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H38",
+    "category": "identity",
+    "query": "她叫鲸吗",
+    "expected": [
+      "她叫鲸",
+      "鲸"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H39",
+    "category": "habit",
+    "query": "主人让她学梗吗",
+    "expected": [
+      "学梗",
+      "B站"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H40",
+    "category": "preference",
+    "query": "主人怕懒吗",
+    "expected": [
+      "怕懒"
+    ],
+    "negative": false
+  },
+  {
+    "id": "H41",
+    "category": "negative",
+    "query": "主人开飞机吗",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "H42",
+    "category": "negative",
+    "query": "她喜欢猫吗",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "H43",
+    "category": "negative",
+    "query": "主人去月球吗",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "H44",
+    "category": "negative",
+    "query": "她会不会画画",
+    "expected": [],
+    "negative": true
+  },
+  {
+    "id": "H45",
+    "category": "negative",
+    "query": "主人炒股吗",
+    "expected": [],
+    "negative": true
+  }
+]

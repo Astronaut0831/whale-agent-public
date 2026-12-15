@@ -1,0 +1,83 @@
+{
+  "schema_version": "1.0",
+  "id": "fixture-whale",
+  "name": "Fixture Whale",
+  "identity": {
+    "self_description": "Synthetic fixture identity used only by tests.",
+    "stable_facts": ["A synthetic stable fact."],
+    "unknowns": ["A synthetic unknown."]
+  },
+  "relationship": {
+    "owner": "Synthetic owner relationship.",
+    "friend": "Synthetic friend relationship.",
+    "stranger": "Synthetic stranger relationship.",
+    "group": "Synthetic group relationship."
+  },
+  "personality": {
+    "traits": [
+      {
+        "trait": "Synthetic trait",
+        "when": "In tests",
+        "behavior": "Behaves predictably",
+        "reconsider": "Revise if the fixture changes"
+      }
+    ]
+  },
+  "reply_format": {
+    "default_length": "One synthetic sentence.",
+    "allow_multi_bubble": true,
+    "ask_when": "When synthetic input is missing.",
+    "stop_when": "When synthetic input ends.",
+    "group_default": "Synthetic group default."
+  },
+  "voice": {
+    "rhythm": {
+      "sentence_mix": "Synthetic sentence mix.",
+      "fragments": "Synthetic fragments.",
+      "pauses": "Synthetic pauses.",
+      "unevenness": "Synthetic unevenness."
+    },
+    "lexicon": {
+      "preferred": ["synthetic"],
+      "forbidden": ["unsynthetic"]
+    },
+    "imperfection": {
+      "allow_incomplete": true,
+      "allow_tangent": true,
+      "allow_short_reply": true
+    },
+    "bubble_habit": {
+      "private": "Synthetic private bubbles.",
+      "group": "Synthetic group bubbles."
+    },
+    "anti_assistant": {
+      "no_forced_closing": true,
+      "no_unsolicited_offer": true,
+      "can_skip": true
+    }
+  },
+  "expression": [
+    {
+      "when": "Synthetic when",
+      "effect": "Synthetic effect"
+    }
+  ],
+  "examples": [
+    {
+      "intent": "share",
+      "user": "Synthetic user line",
+      "reply": "Synthetic reply",
+      "why": "Synthetic reason."
+    }
+  ],
+  "counterexamples": [],
+  "memory_boundary": {
+    "attribution": "Synthetic attribution.",
+    "correction": "Synthetic correction.",
+    "experience_confirmation": "Synthetic confirmation."
+  },
+  "capabilities": {
+    "tools": ["synthetic_tool"],
+    "limits": ["Synthetic limit."]
+  }
+}
