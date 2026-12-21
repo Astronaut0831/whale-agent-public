@@ -174,3 +174,59 @@ test('fact pass reads the target dataDir before dedupe', async () => {
     fs.rmSync(b, { recursive: true, force: true });
   }
 });
+
+test('fact pass binds each source side and timestamp and never skips a failed or tied batch', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-anchors-'));
+  t.after(() => {
+    memories.setDataDir(path.join(__dirname, '..', 'data'));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const scope = 'gui:whale';
+  const episodes = [
+    { scope, id: 'a', user: '如果我喜欢咖啡', ts: 100 },
+    { scope, id: 'b', user: '你喜欢什么', assistant: '我喜欢奶茶', ts: 200 },
+    { scope, id: 'c', user: '我喜欢果汁', ts: 200 },
+    { scope, id: 'd', user: '再见', ts: 300 },
+  ];
+  fs.writeFileSync(path.join(dir, 'memory-episodes.jsonl'), episodes.map(e => JSON.stringify(e)).join('\n'));
+  const cursor = () => JSON.parse(fs.readFileSync(path.join(dir, 'memory-fact-state.json'))).byScope[scope];
+  let calls = 0;
+  const llm = { complete: async () => ++calls === 1 ? JSON.stringify([
+    { fact: '主人喜欢咖啡', speaker: 'owner', about: 'user', msg: 1 },
+    { fact: '鲸鲸喜欢奶茶', speaker: 'whale', about: 'her', msg: 2 },
+  ]) : '[{"fact":"主人喜欢果汁","msg":1}]' };
+  const run = (batchSize, maxBatches) => runFactPass({ dataDir: dir, llm, updateCursor: true, batchSize, maxBatches });
+  assert.equal((await run(2)).scopes[0].failed, 1);
+  assert.equal(cursor().factUpTo, 200);
+  assert.deepEqual(cursor().factAtIds, ['b']);
+  const [a,b] = memories.load().sessions[scope].items;
+  assert.deepEqual([a.validFrom, a.modality, a.evidenceSide], [100, 'hypothetical', 'user']);
+  assert.deepEqual([b.validFrom, b.quote, b.evidenceSide], [200, '我喜欢奶茶', 'assistant']);
+  llm.complete = async () => 'invalid';
+  assert.equal((await run(1)).scopes[0].failed, 1);
+  assert.equal(cursor().factUpTo, 200);
+  llm.complete = async () => '[{"fact":"主人喜欢果汁","msg":1}]';
+  assert.equal((await run(1, 1)).added, 1);
+  assert.deepEqual(cursor().factAtIds, ['b', 'c']);
+  llm.complete = async () => '[]';
+  assert.equal((await run(1)).scopes[0].pending, 1);
+  assert.equal(cursor().factUpTo, 300);
+});
+
+test('scheduled and manual passes cannot race cursors and failing scopes yield the next turn', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-pass-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const episodes = ['gui:whale', 'qq:g:demo'].map((scope, i) => ({ id: 'ep' + i, scope, user: '测试', ts: 100 }));
+  fs.writeFileSync(path.join(dir, 'memory-episodes.jsonl'), episodes.map(e => JSON.stringify(e)).join('\n'));
+  const llm = { complete: async () => 'invalid' };
+  const run = () => runFactPass({ dataDir: dir, llm, updateCursor: true, maxBatches: 1 });
+  const first = run();
+  assert.equal((await run()).busy, true);
+  assert.equal((await first).scopes[0].failed, 1);
+  llm.complete = async () => '[]';
+  assert.equal((await run()).scopes[0].scope, 'qq:g:demo');
+  const state = JSON.parse(fs.readFileSync(path.join(dir, 'memory-fact-state.json')));
+  assert.equal(state.byScope['gui:whale'].factUpTo, 0);
+  assert.equal(state.byScope['qq:g:demo'].factUpTo, 100);
+  assert.equal(initializeFactCursors(dir).byScope['gui:whale'].factUpTo, 0);
+});

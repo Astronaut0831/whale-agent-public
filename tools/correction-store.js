@@ -77,17 +77,22 @@ function propose(dataDir, { scope, oldHint = '', newFact = '', evidence = '', co
   return { candidate, existing: false };
 }
 
-function decide(dataDir, id, status, { by = 'master' } = {}) {
+function prepareDecision(d, id, status, { by = 'master' } = {}) {
   if (!['approved', 'rejected'].includes(status)) throw new Error('bad status');
-  const d = load(dataDir);
   const c = d.candidates.find((x) => x.id === String(id || ''));
   if (!c) throw new Error('candidate not found');
   if (c.status !== 'pending') return { candidate: c, already: true };
   c.status = status;
   c.decidedAt = Date.now();
   c.decidedBy = String(by || 'master').slice(0, 80);
-  save(dataDir, d);
   return { candidate: c, already: false };
 }
 
-module.exports = { file, list, propose, decide };
+function decide(dataDir, id, status, options) {
+  const d = load(dataDir);
+  const result = prepareDecision(d, id, status, options);
+  if (!result.already) save(dataDir, d);
+  return result;
+}
+
+module.exports = { file, list, propose, decide, prepareDecision };

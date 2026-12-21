@@ -24,12 +24,10 @@ function load(name, fallback) {
   }
 }
 function save(name, data) {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    const tmp = file(name) + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 1), 'utf8');
-    fs.renameSync(tmp, file(name));
-  } catch { /* never block chat */ }
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmp = file(name) + '.' + process.pid + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 1), { encoding: 'utf8', flush: true });
+  fs.renameSync(tmp, file(name));
 }
 function clip(text, n) {
   return String(text || '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -69,18 +67,24 @@ export function findContext(reply, { ts = Date.now(), limit = 3000 } = {}) {
   }
 }
 
-export function recordFeedback({ score, reason = '', text = '', chatId = '', chatType = '', msgId = '', context, contextRef, pairing } = {}) {
+export function recordFeedback({ score, reason = '', text = '', chatId = '', chatType = '', msgId = '', context, contextRef, pairing, replyKey, replaceId } = {}) {
+  if (!clip(text, 500)) throw Error('请填写回复内容');
   const n = Number(score);
   if (!Number.isFinite(n) || n < 1 || n > 5) throw new Error('score must be 1-5');
-  const d = load('style-feedback.json', { items: [] });
+  const d = fs.existsSync(file('style-feedback.json')) ? JSON.parse(fs.readFileSync(file('style-feedback.json'), 'utf8')) : { items: [] };
+  if (!Array.isArray(d?.items)) throw Error('反馈文件格式错误，已停止写入');
+  const prior = replaceId && d.items.find(x => x.id === replaceId);
+  if (replaceId && !prior) throw Error('原评分已失效');
   const auto = context === undefined ? findContext(text) : { context: String(context || ''), contextRef: String(contextRef || ''), pairing: String(pairing || (context ? 'matched' : 'missing')) };
   const item = {
-    id: 'f_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+    ...(replyKey ? { replyKey } : {}),
+    id: replaceId || 'f_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
     score: Math.round(n), reason: clip(reason, 300), text: clip(text, 500),
     context: clip(auto.context, 600), contextRef: String(auto.contextRef || ''), pairing: auto.pairing,
     chatId: String(chatId || ''), chatType: String(chatType || ''), msgId: String(msgId || ''),
-    ts: Date.now(),
+    ts: Math.max(Date.now(), (prior?.ts || 0) + 1),
   };
+  if (prior) d.items.splice(d.items.indexOf(prior), 1);
   d.items.push(item);
   if (d.items.length > FEEDBACK_MAX) d.items = d.items.slice(-FEEDBACK_MAX);
   save('style-feedback.json', d);
@@ -114,11 +118,12 @@ export function getLearnt() {
   return load('style-learnt.json', { version: 0, styleCard: [], exemplars: [], rules: [], negativeRules: [], updatedAt: 0 });
 }
 export function getCandidate() {
-  return load('style-candidate.json', null);
+  const cand = load('style-candidate.json', null);
+  return cand && cand.version === Number(getLearnt().version || 0) + 1 ? cand : null;
 }
 
 export function stats() {
-  const fb = getFeedback();
+  const fb = getFeedback().filter(x => clip(x.text, 500));
   return {
     feedback: fb.length,
     high: fb.filter((x) => x.score >= 4).length,
@@ -126,6 +131,7 @@ export function stats() {
     corpus: getCorpus().length,
     version: Number(getLearnt().version || 0),
     candidate: Boolean(getCandidate()),
+    canUndo: Boolean(previousVersion()),
   };
 }
 
@@ -138,7 +144,9 @@ function parseJson(text) {
 }
 
 export async function learn(complete, { minFeedback = 10, minHigh = 3, minLow = 3 } = {}) {
-  const fb = getFeedback();
+  const base = getLearnt();
+  const pending = getCandidate()?.createdAt;
+  const fb = getFeedback().filter(x => clip(x.text, 500));
   const high = fb.filter((x) => x.score >= 4);
   const low = fb.filter((x) => x.score <= 2);
   if (fb.length < minFeedback || high.length < minHigh || low.length < minLow) {
@@ -178,8 +186,10 @@ export async function learn(complete, { minFeedback = 10, minHigh = 3, minLow = 
     seen.add(k);
     return true;
   }).slice(-5);
+  if (getLearnt().updatedAt !== base.updatedAt || pending !== getCandidate()?.createdAt)
+    throw Error('归纳期间风格版本已变化，请刷新后重试');
   const candidate = {
-    version: Number(getLearnt().version || 0) + 1,
+    version: Number(base.version || 0) + 1,
     styleCard, negativeRules, exemplars,
     evidence: (Array.isArray(parsed.evidence) ? parsed.evidence : []).map(String).slice(0, 20),
     createdAt: Date.now(),
@@ -201,15 +211,16 @@ export function diff() {
   return lines.join('\n').slice(0, 1200);
 }
 
-export function apply() {
+export function apply({ createdAt, includeExamples = false } = {}) {
   const cand = getCandidate();
   if (!cand) throw new Error('没有候选；先 /style learn');
+  if (createdAt !== undefined && createdAt !== cand.createdAt) throw Error('候选已更新，请重新预览');
   const cur = getLearnt();
   save('style-learnt.prev.json', cur);
   save('style-learnt.json', {
     version: Number(cand.version) || Number(cur.version || 0) + 1,
     styleCard: cand.styleCard || [],
-    exemplars: cand.exemplars || [],
+    exemplars: includeExamples === true ? cand.exemplars || [] : [],
     negativeRules: cand.negativeRules || [],
     rules: [],
     evidence: cand.evidence || [], updatedAt: Date.now(),
@@ -217,9 +228,16 @@ export function apply() {
   return getLearnt();
 }
 
-export function undo() {
+function previousVersion() {
   const prev = load('style-learnt.prev.json', null);
+  return prev && Number(prev.version) + 1 === Number(getLearnt().version) ? prev : null;
+}
+
+export function undo({ updatedAt } = {}) {
+  if (updatedAt !== undefined && updatedAt !== getLearnt().updatedAt) throw Error('当前版本已变化，请先刷新');
+  const prev = previousVersion();
   if (!prev) throw new Error('没有可回滚的版本');
+  save('style-candidate.json', null);
   save('style-learnt.json', prev);
   return prev;
 }

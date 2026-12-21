@@ -83,3 +83,20 @@ test('rejected entries are excluded from context and update can edit content', (
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('reviewed meanings survive extraction, collisions and invalid scopes are blocked', () => {
+  const { dir, store } = tempStore();
+  try {
+    const e = store.upsert({ platform:'qq', scope:'group:123', content:'小鱼', meaning:'旧义', source:'manual', status:'confirmed' }).entry;
+    store.upsert({ platform:'qq', scope:'group:123', content:'小鱼', meaning:'模型猜测', source:'ai', status:'candidate' });
+    const item = store.list()[0];
+    assert.equal(item.meaning, '旧义');
+    assert.equal(item.count, 2);
+    assert.throws(() => store.update(e.id, { scope:'oops' }));
+    assert.throws(() => store.update(e.id, { updatedAt:'old', status:'rejected' }));
+    assert.throws(() => store.update(e.id, { meaning:'' }));
+    const second = store.upsert({ platform:'qq', scope:'group:456', content:'小鱼', meaning:'其他' }).entry;
+    assert.throws(() => store.update(second.id, { scope:'group:123' }));
+    assert.equal(store.list()[1].scope, 'group:456');
+  } finally { fs.rmSync(dir, { recursive:true, force:true }); }
+});

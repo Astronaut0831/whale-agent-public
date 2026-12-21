@@ -32,6 +32,8 @@ const { fuse } = require('../src/hybrid-recall');
 const contractWriter = require('../src/contract-writer');
 const trace = require('../src/trace');
 const entityMap = require('../src/entity-map');
+const { intents } = require('../src/memory-evidence');
+const { decision } = require('../src/memory-decision');
 const claimVersioning = require('../src/claim-versioning');
 
 function readBody(req, limit = 1024 * 1024) {
@@ -191,6 +193,7 @@ function createMemoryServer({ dataDir, token = '', embedUrl = '', config = null,
     narrative.setDataDir(dataDir);
   }
   const baseDir = dataDir || path.join(__dirname, '..', 'data');
+  memoryBackup.recoverInterrupted(baseDir);
   claimStore.setDataDir(baseDir);
   contractWriter.setDataDir(baseDir);
   contractWriter.setEnabled(claimStore.read().length > 0);
@@ -276,22 +279,6 @@ const presenceRowFor = (episodeId) => {
   }
   return null;
 };
-const appendCorrection = (scope, text, { oldText = '' } = {}) => {
-  try {
-    let rows = [];
-    try {
-      rows = JSON.parse(fs.readFileSync(correctionsFile, 'utf8')) || [];
-    } catch (e) {
-      if (e && e.code !== 'ENOENT') {
-        console.error('[memory] corrections load failed:', e.message);
-        try { fs.renameSync(correctionsFile, correctionsFile + '.corrupt-' + Date.now()); } catch { /* keep original */ }
-      }
-    }
-    rows.push({ scope: String(scope), text: String(text || '').slice(0, 500), oldText: String(oldText || '').slice(0, 500), ts: Date.now() });
-    fs.writeFileSync(correctionsFile, JSON.stringify(rows.slice(-50), null, 1), 'utf8');
-  } catch (e) { console.error('[memory] corrections write failed:', e && e.message); }
-};
-
 const correctionBasis = (scope, oldHint, newFact) => {
   try {
     const rows = JSON.parse(fs.readFileSync(correctionsFile, 'utf8')) || [];
@@ -299,7 +286,7 @@ const correctionBasis = (scope, oldHint, newFact) => {
       && String(x.oldText || '') === String(oldHint || '')
       && String(x.text || '') === String(newFact || ''));
   } catch (e) {
-    if (e && e.code !== 'ENOENT') console.error('[memory] correction basis load failed:', e.message);
+    if (e && e.code !== 'ENOENT') console.error('[memory] correction basis load failed:', e.code || 'invalid JSON');
     return false;
   }
 };
@@ -317,27 +304,17 @@ const correctedStoreProposal = (scope, seen) => {
   } catch (e) { console.error('[memory] correction candidate failed:', e && e.message); }
 };
 
-const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = '', requireTarget = false } = {}) => {
-  const r = memories.correct(scope, { oldText: oldHint, newText: newFact });
-  if (requireTarget && !r.superseded) return { applied: false, superseded: 0, reason: 'old fact not found' };
+const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = '', episodeId, candidateId, requireTarget = false } = {}) => {
   if (isMetaCorrectionText(newFact)) {
-    appendCorrection(scope, newFact, { oldText: oldHint || (r.supersededTexts && r.supersededTexts[0]) || '' });
-    return { applied: true, ...r, factSkipped: true, oldText: oldHint };
+    const r = memories.correct(scope, { oldText: oldHint, newText: newFact, episodeId, candidateId, allowFeedbackOnly: !requireTarget });
+    if (!r.applied) return { applied: false, reason: 'old fact not found or ambiguous' };
+    return { applied: true, superseded: r.superseded, factSkipped: true, oldText: oldHint };
   }
-  const former = r.former || {};
-  const audience = ['self', 'owner', 'scope'].includes(String(former.audience || '')) ? String(former.audience) : 'scope';
-  const subjectId = String(former.subjectId || '');
-  const useAbout = String(about || former.about || 'user');
-  await memories.addMany(scope, [newFact], {
-    embedUrl,
-    source: 'agent-correct',
-    importances: [Number(former.importance) || 0.7],
-    subjects: [subjectId],
-    audiences: [audience],
-    evidences: [{ quote: String(quote || newFact).slice(0, 240), msgIds: [], confidence: 0.95, about: useAbout }],
+  const result = await memories.replaceFact(scope, {
+    oldText: oldHint, newText: newFact, requireTarget, embedUrl, candidateId,
+    evidence: { quote: String(quote || newFact).slice(0, 240), episodeId, confidence: 0.95, about },
   });
-  appendCorrection(scope, newFact, { oldText: oldHint || (r.supersededTexts && r.supersededTexts[0]) || '' });
-  return { applied: true, ...r, subjectId, audience, oldText: oldHint };
+  return result;
 };
 
   return http.createServer(async (req, res) => {
@@ -347,6 +324,8 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
     res.setHeader('x-trace-id', requestId);
     try {
       if (token && tokenOf(req) !== token) return send(res, 401, { ok: false, error: 'bad token' });
+      if (fs.existsSync(path.join(baseDir, '.memory-restore', 'pending.json')))
+        return send(res, 503, { ok: false, error: 'memory restore recovery required' });
       const url = new URL(req.url || '/', 'http://127.0.0.1');
       if (req.method === 'GET' && url.pathname === '/health') {
         return send(res, 200, { ok: true, ledger: ledgerHealth.verifyLedger({ dataDir: baseDir }) });
@@ -361,10 +340,13 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
       if (req.method === 'GET' && url.pathname === '/metrics') {
         let memoryItems = 0;
         let memoryActive = 0;
+        let maxScopeItems = 0;
         try {
           const raw = JSON.parse(fs.readFileSync(path.join(baseDir, 'memories.json'), 'utf8'));
           for (const sess of Object.values(raw.sessions || {})) {
-            for (const item of (Array.isArray(sess) ? sess : (sess.items || []))) {
+            const items = Array.isArray(sess) ? sess : (sess.items || []);
+            maxScopeItems = Math.max(maxScopeItems, items.length);
+            for (const item of items) {
               memoryItems += 1;
               if ((item.state || 'active') === 'active') memoryActive += 1;
             }
@@ -379,7 +361,7 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
         const identity = identities.list(baseDir);
         return send(res, 200, {
           ok: true,
-          memory: { items: memoryItems, active: memoryActive },
+          memory: { items: memoryItems, active: memoryActive, maxScopeItems },
           episodes,
           review: {
             corrections: corrections.filter((x) => x.status === 'pending').length,
@@ -454,6 +436,7 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
       if (req.method === 'POST' && url.pathname === '/identity/member') {
         try {
           const r = identities.upsertMember(baseDir, {
+            expectedUpdate: body.updatedAt,
             id: body.id,
             label: body.label,
             aliases: body.aliases,
@@ -482,15 +465,16 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
         const id = String(body.id || '');
         const candidate = correctionStore.list(baseDir).find((x) => x.id === id);
         if (!candidate) return send(res, 404, { ok: false, error: 'candidate not found' });
+        if (candidate.status !== 'pending') return send(res, 409, { ok: false, error: 'candidate already decided' });
         const applied = await applyCorrection({
-          scope: candidate.scope,
+          candidateId: id, scope: candidate.scope,
           oldHint: candidate.oldHint,
           newFact: candidate.newFact,
           requireTarget: Boolean(String(candidate.oldHint || '').trim()),
         });
         if (!applied.applied) return send(res, 400, { ok: false, error: applied.reason || 'old fact not found' });
-        const decided = correctionStore.decide(baseDir, id, 'approved', { by: 'master' });
-        return send(res, 200, { ok: true, ...applied, candidate: decided.candidate });
+        const decided = correctionStore.list(baseDir).find(x => x.id === id);
+        return send(res, 200, { ok: true, ...applied, candidate: decided });
       }
 
       if (req.method === 'POST' && url.pathname === '/correction/reject') {
@@ -506,8 +490,10 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
         const id = String(body.id || '');
         const candidate = conflictStore.list(baseDir).find((x) => x.id === id);
         if (!candidate) return send(res, 404, { ok: false, error: 'candidate not found' });
+        if (candidate.status !== 'pending') return send(res, 409, { ok: false, error: '该冲突已处理' });
         const old = memories.listFacts(candidate.scope).find((x) => x.text === candidate.oldText);
-        if (old) memories.supersedeById(candidate.scope, old.id, 'conflict-review');
+        if (!old || !String(candidate.newText || '').trim()) return send(res, 409, { ok: false, error: '旧记忆已变化或新内容为空，请重新核对' });
+        if (candidate.oldText === String(candidate.newText).trim()) return send(res, 409, { ok: false, error: '新旧记忆一致' });
         let added = false;
         const newText = String(candidate.newText || '').trim();
         if (newText && !memories.listFacts(candidate.scope).some((x) => x.state === 'active' && x.text === newText)) {
@@ -520,6 +506,9 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
           });
           added = true;
         }
+        if (!memories.listFacts(candidate.scope).some(x => x.state === 'active' && x.text === newText))
+          return send(res, 409, { ok: false, error: '新记忆未生效，未替换旧内容' });
+        memories.supersedeById(candidate.scope, old.id, 'conflict-review');
         conflictStore.decide(baseDir, id, 'approved', { by: 'master' });
         return send(res, 200, { ok: true, superseded: Boolean(old), added });
       }
@@ -529,43 +518,52 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
         return send(res, 200, { ok: true, candidate: decided.candidate });
       }
 
-      if (req.method === 'POST' && url.pathname === '/recall') {
+      if (req.method === 'POST' && ['/recall', '/memory/decision'].includes(url.pathname)) {
         const scope = String(body.scope || '');
         if (!scope) return send(res, 400, { ok: false, error: 'scope required' });
         const isOwnerScope = identities.isOwnerScope(baseDir, scope);
         const envSource = String(process.env.MEMORY_RECALL_SOURCE || '').trim();
-        const fallbackSource = (claimStore.read().length && !Number(body.asOf)) ? 'claim' : 'fact';
-        let source = String(body.source || (envSource === 'claim' || envSource === 'fact' ? envSource : fallbackSource));
-        if (!body.source && Number(body.asOf)) source = 'fact';
+        const asOf = Number(body.asOf ?? 0);
+        if (!Number.isSafeInteger(asOf) || asOf < 0) return send(res, 400, { ok: false, error: 'invalid asOf' });
+        if (url.pathname === '/memory/decision') {
+          if (!intents.includes(body.intent) || typeof body.query !== 'string' || !body.query.trim()
+            || (body.asOf !== undefined && (!Number.isSafeInteger(body.asOf) || asOf <= 0 || asOf > Date.now()))) {
+            return send(res, 400, { ok: false, error: 'invalid decision request' });
+          }
+          const result = decision(baseDir, { scope, isOwnerScope: scope === 'gui:whale' || isOwnerScope,
+            intent: body.intent, query: body.query, asOf, viewerKey: body.viewerKey });
+          return send(res, 200, { ok: true, ...result });
+        }
+        // Claim versions do not encode a complete history of fact state.
+        const source = asOf ? 'fact' : String(body.source ||
+          (envSource === 'claim' || envSource === 'fact' ? envSource : (claimStore.read().length ? 'claim' : 'fact')));
         const queryText = String(body.query || '');
         let qv = null;
-        let factsById = new Map();
-        if (source !== 'fact') {
+        if (source !== 'fact' && embedUrl) {
+          try {
+            const vecs = await embed.embedTexts([queryText], { url: embedUrl, timeoutMs: 1500 });
+            qv = (vecs && vecs[0]) || null;
+          } catch (e) { console.error('[memory] claim embed failed:', e && e.message); }
+        }
+        const claim = () => {
+          // Read both stores after all asynchronous work, including hybrid fact search.
+          const factsById = new Map();
           try {
             const raw = JSON.parse(fs.readFileSync(path.join(baseDir, 'memories.json'), 'utf8'));
             for (const sess of Object.values(raw.sessions || {})) {
               for (const item of (sess.items || [])) if (item && item.id) factsById.set(String(item.id), item);
             }
-          } catch (e) { if (!e || e.code !== 'ENOENT') console.error('[memory] claim facts load failed:', e && e.message); }
-          if (embedUrl) {
-            try {
-              const vecs = await embed.embedTexts([queryText], { url: embedUrl, timeoutMs: 1500 });
-              qv = (vecs && vecs[0]) || null;
-            } catch (e) { console.error('[memory] claim embed failed:', e && e.message); }
+          } catch (e) {
+            if (e.code !== 'ENOENT') throw new Error('fact lifecycle unavailable');
           }
-        }
-        const claim = () => ({
-          text: '',
-          items: claimRecall.recallClaimsScored(claimStore.read(), {
-            scope,
-            query: queryText,
-            limit: Number(body.limit) || 4,
+          const items = claimRecall.recallClaimsScored(claimStore.read(), {
+            scope, query: queryText, limit: Number(body.limit) || 4,
             isMaster: body.isMaster === true,
             excludeModalities: Array.isArray(body.excludeModalities) ? body.excludeModalities : [],
-            factsById,
-            qv,
-          }),
-        });
+            factsById, qv,
+          });
+          return { text: '', items };
+        };
         let r;
         if (source === 'claim') r = claim();
         else {
@@ -575,7 +573,7 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
             isMaster: body.isMaster === true,
             isOwnerScope,
             context: body.context && typeof body.context === 'object' ? body.context : null,
-            asOf: Number(body.asOf) || 0,
+            asOf,
           });
           if (source === 'hybrid') {
             const c = claim();
@@ -583,7 +581,7 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
           }
         }
         let review = null;
-        if (body.isMaster === true) {
+        if (!asOf && body.isMaster === true) {
           try {
             const due = memories.dueForReview({ limit: 1 });
             if (due.length) {
@@ -659,6 +657,7 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
           quote: body.quote,
           requireTarget: false,
         });
+        if (!r.applied) return send(res, 409, { ok: false, error: r.reason, ...r });
         return send(res, 200, { ok: true, ...r });
       }
 
@@ -711,7 +710,7 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
             const ownerScope = scope === 'gui:whale' || identities.isOwnerScope(baseDir, scope);
             if (ownerScope && seen.strong) {
               const applied = await applyCorrection({
-                scope, oldHint: seen.oldHint, newFact: seen.newFact, quote: rawUser, requireTarget: true,
+                scope, oldHint: seen.oldHint, newFact: seen.newFact, quote: rawUser, episodeId: episode.id, requireTarget: true,
               });
               if (applied.applied) {
                 correction = { auto: true, ...applied };
@@ -752,7 +751,9 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
           embedUrl: String((config && config.group && config.group.embedUrl) || ''),
           updateCursor: body.updateCursor !== false,
           maxBatches: Number(body.maxBatches) || 1,
+          isOwnerScope: scope => scope === 'gui:whale' || identities.isOwnerScope(baseDir, scope),
         });
+        if (done.busy) return send(res, 409, { ok: false, error: 'fact pass already running' });
         return send(res, 200, { ok: true, done });
       }
 
@@ -890,13 +891,10 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
         const op = String(body.op || 'list');
         if (op === 'list') {
           const q = String(body.q || '').trim();
-          const asOf = Number(body.asOf) || 0;
-          const all = memories.listFacts(scope, { includeAll: Boolean(asOf) });
-          const hit = q ? all.filter((x) => String(x.text).includes(q)) : all;
-          const view = asOf
-            ? hit.filter((x) => (!x.validFrom || Number(x.validFrom) <= asOf)
-              && (!x.validTo || Number(x.validTo) > asOf))
-            : hit;
+          const asOf = Number(body.asOf ?? 0);
+          if (!Number.isSafeInteger(asOf) || asOf < 0) return send(res, 400, { ok: false, error: 'invalid asOf' });
+          const all = memories.listFacts(scope, { includeAll: Boolean(asOf), readOnly: Boolean(asOf) });
+          const view = all.filter((x) => (!q || String(x.text).includes(q)) && (!asOf || memories.validAt(x, asOf)));
           const page = Math.max(1, Number(body.page) || 1);
           const pageSize = Math.min(200, Math.max(10, Number(body.pageSize) || 50));
           const start = (page - 1) * pageSize;
@@ -916,6 +914,13 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
               validFrom: x.validFrom || 0, validTo: x.validTo || 0,
             })),
           });
+        }
+        if ((op === 'edit' || op === 'remove') && body.expected) {
+          const original = memories.listFacts(scope).find(x => x.id === (op === 'edit' ? body.id : body.ref));
+          if (!original || original.text !== body.expected.text ||
+              (original.subjectId || '') !== (body.expected.subjectId || '') ||
+              (original.audience || 'scope') !== (body.expected.audience || 'scope'))
+            return send(res, 409, { ok: false, error: '记忆已变化，请刷新后重新核对' });
         }
         if (op === 'edit') {
           const id = String(body.id || '');
@@ -977,6 +982,27 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
         return send(res, 400, { ok: false, error: 'unknown op' });
       }
 
+      if (url.pathname === '/memory/governance' && ['GET', 'POST'].includes(req.method)) {
+        if (!token) return send(res, 403, { ok: false, error: 'authentication required' });
+        if (path.resolve(projectRoot, 'data') !== path.resolve(baseDir))
+          return send(res, 409, { ok: false, error: 'governance directory mismatch' });
+        const apply = req.method === 'POST';
+        if (apply && (typeof body.digest !== 'string' || !/^[a-f0-9]{64}$/.test(body.digest)))
+          return send(res, 400, { ok: false, error: 'preview digest required' });
+        const report = require('../src/memory-governance').review(projectRoot, apply ? body.digest : '');
+        return send(res, report.conflict ? 409 : 200, { ok: !report.conflict, ...report });
+      }
+      if ((req.method === 'GET' && url.pathname === '/memory/consistency') ||
+          (req.method === 'POST' && url.pathname === '/memory/consistency/repair')) {
+        if (path.resolve(projectRoot, 'data') !== path.resolve(baseDir))
+          return send(res, 409, { ok: false, error: 'consistency data directory mismatch' });
+        const apply = req.method === 'POST';
+        if (apply && (!token || !/^[a-f0-9]{64}$/.test(String(body.digest || ''))))
+          return send(res, 400, { ok: false, error: 'authenticated preview digest required' });
+        const review = memoryBackup.reviewConsistency(projectRoot, apply ? body.digest : '');
+        if (review.conflict) return send(res, 409, { ok: false, error: 'consistency plan changed or blocked', ...review });
+        return send(res, 200, { ok: true, ...review });
+      }
       if (req.method === 'GET' && url.pathname === '/memory/export') {
         const withSecrets = /(?:^|[?&])secrets=1(?:&|$)/.test(String(req.url || ''));
         const bundle = memoryBackup.collect(projectRoot, { withSecrets });
@@ -999,13 +1025,25 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
           return send(res, 200, { ok: true, ...out });
         } catch (e) { return send(res, 400, { ok: false, error: String(e && e.message || e) }); }
       }
-      if (req.method === 'POST' && url.pathname === '/memory/restore') {
+      if (req.method === 'POST' && ['/memory/restore', '/memory/restore/preview'].includes(url.pathname)) {
         const name = path.basename(String(body.name || ''));
         if (!name) return send(res, 400, { ok: false, error: 'name required' });
         const file = path.join(memoryBackup.backupDir(projectRoot), name);
         if (!fs.existsSync(file)) return send(res, 400, { ok: false, error: 'backup not found: ' + name });
-        const info = memoryBackup.restoreFromFile(projectRoot, file);
-        return send(res, 200, { ok: true, ...info });
+        if (path.resolve(projectRoot, 'data') !== path.resolve(baseDir))
+          return send(res, 409, { ok: false, error: 'restore data directory mismatch' });
+        try {
+          const info = memoryBackup.restoreFromFile(projectRoot, file, { dryRun: url.pathname.endsWith('/preview') || body.dryRun === true });
+          if (info.restored?.includes('memory-claims.jsonl')) contractWriter.setEnabled(claimStore.read().length > 0);
+          if (info.restored?.includes('memory-episodes.jsonl')) {
+            episodeIds.clear();
+            episodeIdsLoaded = false;
+          }
+          return send(res, 200, { ok: true, ...info });
+        } catch (e) {
+          if (e.report) return send(res, 409, { ok: false, error: e.message, ...e.report });
+          throw e;
+        }
       }
 
       if (req.method === 'GET' && url.pathname === '/narrative') {
@@ -1016,6 +1054,7 @@ const applyCorrection = async ({ scope, oldHint, newFact, about = '', quote = ''
 
       return send(res, 404, { ok: false, error: 'not found' });
     } catch (e) {
+      if (e.code === 'CORRECTION_CHANGED') return send(res, 409, { ok: false, error: e.message });
       console.error('[memory] request failed', requestId, e && e.message);
       try {
         fs.appendFileSync(path.join(baseDir, 'trace.jsonl'), JSON.stringify(trace.row({

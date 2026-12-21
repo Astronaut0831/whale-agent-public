@@ -4808,6 +4808,7 @@ def main():
                         uia_now = UIA_CACHE.get("u") is not None
                 payload = {
                     "platform": "wechat",
+                    "pid": os.getpid(),
                     "uia": uia_now,
                     "rest": resting,
                     # 收消息线程还活着吗：死了就是「能心跳、但一条消息都不进来」

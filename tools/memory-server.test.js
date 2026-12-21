@@ -56,6 +56,10 @@ test('记忆服务：token、写入、召回、隐私', async () => {
     assert.equal(facts.status, 200);
     assert.ok(JSON.stringify(facts.data.items).includes('羽毛球'));
     const editId = facts.data.items[0].id;
+    for (const op of ['edit', 'remove']) {
+      const stale = await post(base, '/facts', { scope: 'wechat:g:a', op, id: editId, ref: editId, expected: { text: 'stale' } });
+      assert.equal(stale.status, 409);
+    }
     await post(base, '/facts', { scope: 'wechat:g:a', op: 'edit', id: editId, text: '甲喜欢打羽毛球和跑步', subjectId: 'other', audience: 'scope' });
     const edited = await post(base, '/facts', { scope: 'wechat:g:a', op: 'list' });
     assert.ok(JSON.stringify(edited.data.items).includes('跑步'));
@@ -311,6 +315,7 @@ test('conflict approve supersedes old fact and adds the new fact', async () => {
     const approved = await post(base, '/conflict/approve', { id: made.candidate.id });
     assert.equal(approved.status, 200);
     assert.equal(approved.data.superseded, true);
+    assert.equal((await post(base, '/conflict/approve', { id: made.candidate.id })).status, 409);
     assert.equal(approved.data.added, true);
     const facts = await post(base, '/facts', { scope: 'gui:whale', op: 'list' });
     const active = facts.data.items.filter((x) => x.state === 'active').map((x) => x.text);
@@ -340,6 +345,12 @@ test('new-only correction candidate can be approved', async () => {
     const approved = await post(base, '/correction/approve', { id: made.candidate.id });
     assert.equal(approved.status, 200);
     assert.equal(approved.data.applied, true);
+    assert.equal(approved.data.candidate.status, 'approved');
+    assert.equal((await post(base, '/correction/approve', { id: made.candidate.id })).status, 409);
+    const other = correctionStore.propose(dir, { scope: 'gui:whale', newFact: '主人喜欢紫色' });
+    correctionStore.decide(dir, other.candidate.id, 'rejected');
+    assert.equal((await post(base, '/correction/approve', { id: other.candidate.id })).status, 409);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'memory-corrections.json'))).length, 1);
     const facts = await post(base, '/facts', { scope: 'gui:whale', op: 'list' });
     assert.ok(facts.data.items.some((x) => x.state === 'active' && x.text === '主人喜欢绿色'));
     const list = await (await fetch(base + '/correction/list', { headers: { 'x-bot-token': 't' } })).json();
@@ -424,6 +435,7 @@ test('metrics returns read-only memory and review counts', async () => {
     assert.ok(r.headers.get('x-request-id'));
     const d = await r.json();
     assert.equal(d.memory.active, 1);
+    assert.equal(d.memory.maxScopeItems, 1);
     assert.equal(d.episodes, 1);
     assert.equal(d.review.corrections, 0);
     assert.equal(d.review.conflicts, 0);
@@ -891,4 +903,268 @@ test('presence endpoint returns episode index row', async () => {
     server.close();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
+});
+
+test('Claim, hybrid and historical recall respect deletion and historical queries do not advance review', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-history-'));
+  const scope = 'gui:whale';
+  const file = path.join(dir, 'memories.json');
+  const items = [
+    { id: 'past', text: '旧版旅行计划', state: 'superseded', validFrom: 1, validTo: 10 },
+    { id: 'now', text: '新版旅行计划', state: 'active', validFrom: 10, nextReviewAt: 1, importance: 1 },
+  ].map(x => ({ ...x, origin: { session: scope } }));
+  fs.writeFileSync(file, JSON.stringify({ sessions: { [scope]: { items } } }));
+  const claims = items.map(x => ({ id: 'clm_' + x.id, value: x.text, originScope: scope, status: 'active',
+    extractorVersion: 'v0-shadow', audience: 'scope', recordedAt: x.validFrom }));
+  fs.writeFileSync(path.join(dir, 'memory-claims.jsonl'), claims.map(x => JSON.stringify(x)).join('\n'));
+  const server = createMemoryServer({ dataDir: dir, token: 't', embedUrl: '' });
+  try {
+    const base = 'http://127.0.0.1:' + await listen(server);
+    const recall = async (opts) => {
+      const r = await post(base, '/recall', { scope, query: '旅行计划', isMaster: true, ...opts });
+      assert.equal(r.status, 200);
+      return r.data;
+    };
+    const before = fs.readFileSync(file, 'utf8');
+    for (const source of [undefined, 'claim', 'hybrid', 'fact']) {
+      const past = await recall({ source, asOf: 9 });
+      assert.deepEqual(past.items.map(x => x.text), ['旧版旅行计划']);
+      assert.equal(past.review, null);
+      assert.deepEqual((await recall({ source, asOf: 10 })).items.map(x => x.text), ['新版旅行计划']);
+    }
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    assert.deepEqual((await recall({ source: 'claim' })).items.map(x => x.text), ['新版旅行计划']);
+    const remove = await post(base, '/facts', { scope, op: 'remove', ref: 'now' });
+    assert.ok(remove.data.ok);
+    for (const source of [undefined, 'claim', 'hybrid', 'fact']) {
+      assert.deepEqual((await recall({ source })).items, []);
+      assert.deepEqual((await recall({ source, asOf: 11 })).items, []);
+    }
+    assert.deepEqual((await post(base, '/facts', { scope, asOf: 11 })).data.items, []);
+    for (const route of ['/facts', '/recall']) {
+      assert.equal((await post(base, route, { scope, asOf: 'bad-date' })).status, 400);
+    }
+    assert.ok((await post(base, '/facts', { scope, op: 'restore', ref: 'now' })).data.ok);
+    assert.deepEqual((await recall({ source: 'claim' })).items.map(x => x.text), ['新版旅行计划']);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test('restore preview reports risks without applying them and correction conflicts preserve active facts', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-restore-api-'));
+  const dataDir = path.join(root, 'data');
+  fs.mkdirSync(dataDir);
+  const server = createMemoryServer({ dataDir, root, token: 't' });
+  t.after(() => {
+    server.closeAllConnections?.();
+    server.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const base = 'http://127.0.0.1:' + await listen(server);
+  const scope = 'gui:whale';
+  await post(base, '/add', { scope, text: '甲喜欢红色' });
+  await post(base, '/add', { scope, text: '乙喜欢红色' });
+  const file = require('../src/memoryBackup').writeSnapshot(root);
+  const name = path.basename(file);
+  const change = { scope, oldHint: '红色', newFact: '甲喜欢蓝色' };
+  assert.equal((await post(base, '/correct', change)).status, 409);
+  assert.equal(fs.existsSync(path.join(dataDir, 'memory-corrections.json')), false);
+  const corrected = await post(base, '/correct', { ...change, oldHint: '甲喜欢红色' });
+  assert.equal(corrected.status, 200);
+  const [entry] = JSON.parse(fs.readFileSync(path.join(dataDir, 'memory-corrections.json')));
+  assert.ok(entry.previousId && entry.replacementId);
+  const preview = await post(base, '/memory/restore/preview', { name });
+  assert.equal(preview.status, 200);
+  assert.equal(preview.data.safe, false);
+  assert.equal(preview.data.risks.reactivated, 1);
+  assert.equal((await post(base, '/memory/restore', { name })).status, 409);
+  const current = await post(base, '/facts', { scope, op: 'list' });
+  assert.deepEqual(current.data.items.map(x => x.text).sort(), ['甲喜欢蓝色', '乙喜欢红色'].sort());
+});
+
+test('empty service restores the private snapshot, resumes dual writes and repairs a partial append with a fresh preview', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'snapshot-http-'));
+  const dataDir = path.join(root, 'data');
+  const source = path.join(root, 'source');
+  const backup = require('../src/memoryBackup');
+  const writer = require('../src/contract-writer');
+  const memories = require('../src/memories');
+  const original = writer.enabled();
+  let server;
+  t.after(() => {
+    server?.closeAllConnections?.();
+    server?.close();
+    writer.setEnabled(original);
+    memories.setDataDir(path.join(__dirname, '..', 'data'));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const scope = 'gui:whale';
+  memories.setDataDir(path.join(source, 'data'));
+  writer.setEnabled(true);
+  await memories.addMany(scope, ['测试绘画课'], { evidences: [{ quote: '测试绘画课' }] });
+  const file = backup.writeSnapshot(source);
+  fs.mkdirSync(backup.backupDir(root), { recursive: true });
+  const name = path.basename(file);
+  fs.copyFileSync(file, path.join(backup.backupDir(root), name));
+  server = createMemoryServer({ root, dataDir, token: 't' });
+  const base = 'http://127.0.0.1:' + await listen(server);
+  const get = async route => (await fetch(base + route, { headers: { 'x-bot-token': 't' } })).json();
+  assert.equal(writer.enabled(), false);
+  assert.equal((await post(base, '/memory/restore/preview', { name })).data.safe, true);
+  assert.equal(writer.enabled(), false);
+  assert.equal((await post(base, '/memory/restore', { name })).status, 200);
+  assert.equal(writer.enabled(), true);
+  assert.equal((await post(base, '/add', { scope, text: '测试天文课' })).data.added, 1);
+  const claims = path.join(dataDir, 'memory-claims.jsonl');
+  const all = fs.readFileSync(claims, 'utf8');
+  assert.equal(all.trim().split('\n').length, 2);
+  fs.writeFileSync(claims, all.split('\n')[0] + '\n');
+  const plan = await get('/memory/consistency');
+  assert.equal(plan.counts.repairable, 1);
+  const route = '/memory/consistency/repair';
+  assert.equal((await post(base, route, {}, '')).status, 401);
+  assert.equal((await post(base, route, {})).status, 400);
+  assert.equal((await post(base, route, { digest: '0'.repeat(64) })).status, 409);
+  const result = await post(base, route, { digest: plan.digest });
+  assert.equal(result.data.appended, 1);
+  assert.equal(fs.readFileSync(claims, 'utf8'), all);
+  assert.equal((await post(base, route, { digest: plan.digest })).status, 409);
+  const recall = await post(base, '/recall', { scope, query: '天文课', isMaster: true });
+  assert.ok(recall.data.items.some(x => x.text === '测试天文课'));
+  assert.equal((await get('/memory/export')).bundle.files.claims, undefined);
+});
+
+test('private decision route is read-only and never returns hidden, deleted or retracted evidence', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-decision-'));
+  const server = createMemoryServer({ dataDir: dir, token: 't' });
+  const base = 'http://127.0.0.1:' + await listen(server);
+  t.after(() => { server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const scope = 'gui:whale';
+  const f = { id: 'one', text: '主人喜欢咖啡', quote: '我喜欢咖啡', episodeId: 'a', msgIds: ['a'],
+    episode: { session: scope, at: 100 }, validFrom: 100, origin: { session: scope }, state: 'active',
+    speaker: 'owner', subjectId: 'owner', modality: 'asserted', evidenceSide: 'user', audience: 'owner',
+    quoteVerified: true, sourceStatus: 'complete' };
+  const file = path.join(dir, 'memories.json');
+  const save = fields => fs.writeFileSync(file, JSON.stringify({ sessions: { [scope]: { items: [{ ...f, ...fields }] } } }));
+  save({});
+  const before = fs.readFileSync(file);
+  const ask = overrides => post(base, '/memory/decision', { scope, query: '咖啡', intent: 'preference', isMaster: true, ...overrides });
+  assert.deepEqual((await ask()).data.items, [{ state: 'likes', speaker: 'owner', at: 100 }]);
+  assert.deepEqual(fs.readFileSync(file), before);
+  for (const args of [{ scope: 'qq:g:demo' }, { asOf: 99 }, { query: '果汁' }]) {
+    assert.deepEqual((await ask(args)).data, { ok: true, action: 'abstain', reason: 'insufficient_evidence', items: [] });
+  }
+  assert.equal((await ask({ intent: 'other' })).status, 400);
+  assert.equal((await ask({ asOf: 'bad' })).status, 400);
+  for (const fields of [{ state: 'deleted' }, { sensitivity: 'secret' }, { origin: { session: 'foreign' } }]) {
+    save(fields);
+    assert.equal((await ask({ asOf: 101 })).data.action, 'abstain');
+  }
+  save({});
+  const ep = { scope, id: 'a', ts: 90, user: '我喜欢咖啡', assistant: '好的' };
+  const episodes = path.join(dir, 'memory-episodes.jsonl');
+  save({ evidenceSide: undefined, source: 'fact-pass' });
+  fs.writeFileSync(episodes, JSON.stringify(ep));
+  assert.equal((await ask()).data.items[0].at, 90);
+  for (const fields of [{ assistant: ep.user }, { userPreviewTruncated: true }, { scope: 'foreign' }, { ts: Date.now() + 100000 }]) {
+    fs.writeFileSync(episodes, JSON.stringify({ ...ep, ...fields }));
+    assert.equal((await ask()).data.action, 'abstain');
+  }
+  fs.writeFileSync(episodes, JSON.stringify(ep) + '\n' + JSON.stringify(ep));
+  assert.equal((await ask()).data.action, 'abstain');
+  save({});
+  const presence = path.join(dir, 'episode-presence-members.jsonl');
+  fs.writeFileSync(presence, JSON.stringify({ episodeId: 'a', memberKeys: ['viewer'] }));
+  assert.equal((await ask()).data.action, 'abstain');
+  assert.equal((await ask({ viewerKey: 'viewer' })).data.action, 'recall');
+  fs.writeFileSync(presence, '');
+  const c = require('../src/memory-contract').toClaim(f);
+  const log = path.join(dir, 'memory-claims.jsonl');
+  fs.writeFileSync(log, JSON.stringify(c) + '\n');
+  assert.equal((await ask()).data.action, 'recall');
+  fs.appendFileSync(log, JSON.stringify({ ...c, id: 'revision', factId: f.id, status: 'retracted', recordedAt: c.recordedAt + 1 }));
+  assert.equal((await ask()).data.action, 'abstain');
+});
+
+test('governance is digest-bound, reversible, idempotent and excludes ambiguous evidence', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-gov-'));
+  const dir = path.join(root, 'data');
+  fs.mkdirSync(dir);
+  const scope = 'qq:g:demo';
+  const write = (name, value) => fs.writeFileSync(path.join(dir, name), typeof value === 'string' ? value : JSON.stringify(value));
+  const log = rows => rows.map(r => JSON.stringify(r)).join('\n') + '\n';
+  const read = require('../src/memory-restore').read;
+  const backup = require('../src/memoryBackup');
+  const { toClaim } = require('../src/memory-contract');
+  const { latestByFact, factIdOf } = require('../src/claim-versioning');
+  const memories = require('../src/memories');
+  const rows = ['orphan', 'wrong', 'ok', 'truncated', 'edited', 'old', 'fixed', 'duplicate'].map(id => ({
+    id, text: '测试记忆文本' + id, quote: '原话' + id, origin: { session: scope }, audience: 'scope',
+    subjectId: 'group', speaker: id === 'ok' ? 'owner' : 'whale', source: 'fact-pass', sourceStatus: 'complete',
+    episode: { session: scope, at: 200 }, validFrom: 200, episodeId: id, msgIds: [id], recordedAt: 250,
+    state: 'active', provenance: { from: id, fromTs: 100 }, quoteVerified: true,
+  }));
+  Object.assign(rows[3], { speaker: 'owner', quoteVerified: false });
+  Object.assign(rows[5], { source: 'legacy-digest', provenance: {}, msgIds: [], episodeId: '', quote: '' });
+  Object.assign(rows[6], { state: 'superseded', reason: 'correction', validTo: 300 });
+  const episodes = rows.map(f => ({ id: f.id, scope, ts: 100, user: f.quote, userPreviewTruncated: f.id === 'truncated' }));
+  write('memory-episodes.jsonl', log([...episodes, episodes.at(-1)]));
+  write('memories.json', { sessions: { [scope]: { items: rows.slice(1) } } });
+  write('memory-claims.jsonl', log(rows.map(f => ({ ...toClaim(f),
+    status: f.quote ? 'active' : 'shadow', supersedes: f.id === 'edited' ? 'previous' : '' }))));
+  write('fact-ledger.jsonl', log(rows.map(f => ({ op: 'add', factId: f.id, scope, text: f.text, state: f.state }))));
+  const server = createMemoryServer({ dataDir: dir, root, token: 't' });
+  const base = 'http://127.0.0.1:' + await listen(server);
+  t.after(() => { server.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  const endpoint = '/memory/governance';
+  const preview = async () => (await fetch(base + endpoint, { headers: { 'x-bot-token': 't' } })).json();
+  const pre = await preview();
+  assert.equal(JSON.stringify(pre).includes('原话'), false);
+  assert.deepEqual(pre.counts, { orphanRetired: 1, correctionClosed: 1, wrongSideDeleted: 1,
+    unsupportedDeleted: 1, sourceVerified: 1, earlierEvent: 1, groupActorCleared: 2, editedKept: 1 });
+  assert.equal((await post(base, endpoint, {}, 'bad')).status, 401);
+  assert.equal((await post(base, endpoint, {})).status, 400);
+  write('tombstones.json', { items: [] });
+  assert.equal((await post(base, endpoint, pre)).status, 409);
+  const next = await preview();
+  const before = backup.collectSnapshot(root).manifest;
+  const rename = fs.renameSync;
+  const hook = t.mock.method(fs, 'renameSync', (from, to) => {
+    if (path.basename(from) === 'memories.json.new') throw new Error('injected');
+    return rename(from, to);
+  });
+  assert.equal((await post(base, endpoint, next)).status, 500);
+  hook.mock.restore();
+  assert.deepEqual(backup.collectSnapshot(root).manifest, before);
+  const done = (await post(base, endpoint, next)).data;
+  assert.equal(done.applied, true);
+  assert.equal(done.after.orphanUnresolved + done.after.blockedClaims, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'backups', done.backup))).manifest, before);
+  const get = id => read(dir, 'memories.json').sessions[scope].items.find(f => f.id === id);
+  const claim = id => latestByFact(read(dir, 'memory-claims.jsonl', [], true)).find(c => factIdOf(c) === id);
+  assert.equal(get('truncated').speaker, 'unknown');
+  assert.equal(get('truncated').validFrom, 200);
+  assert.equal(claim('truncated').sourceActorId, 'unknown');
+  assert.equal(get('ok').speaker, 'unknown');
+  assert.equal(get('ok').validFrom, 100);
+  assert.equal(claim('ok').validFrom, 100);
+  assert.equal(claim('ok').sourceActorId, 'unknown');
+  assert.equal(claim('fixed').status, 'superseded');
+  assert.equal(claim('orphan').status, 'retracted');
+  assert.equal(claim('wrong').status, 'retracted');
+  assert.equal(get('wrong').state, 'deleted');
+  assert.equal(get('old').state, 'deleted');
+  for (const id of ['edited', 'truncated', 'duplicate']) assert.equal(get(id).state, 'active');
+  const markers = require('../src/tombstones');
+  assert(markers.hit(get('wrong').text, scope));
+  assert(!markers.hit(get('wrong').text + '扩展', scope));
+  assert.equal((await post(base, endpoint, await preview())).data.applied, false);
+  memories.restore(scope, 'wrong');
+  memories.restore(scope, 'old');
+  assert.equal(claim('wrong').status, 'active');
+  assert.equal(claim('wrong').value, get('wrong').text);
+  assert.equal((await post(base, endpoint, await preview())).data.applied, false);
 });

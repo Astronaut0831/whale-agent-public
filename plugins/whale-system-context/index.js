@@ -27,7 +27,7 @@ const correctionsFile = path.join(dataDir, 'memory-corrections.json');
 const digestFile = path.join(dataDir, 'memory-digest-state.json');
 const promptContextDir = path.join(dataDir, 'prompt-context');
 
-export function consumePromptContext(sid, { dir = promptContextDir, maxAgeMs = 5 * 60 * 1000 } = {}) {
+function consumeTransport(sid, { dir = promptContextDir, maxAgeMs = 5 * 60 * 1000 } = {}) {
   try {
     const safe = crypto.createHash('sha1').update(String(sid || '')).digest('hex');
     const file = path.join(dir, safe + '.json');
@@ -35,8 +35,11 @@ export function consumePromptContext(sid, { dir = promptContextDir, maxAgeMs = 5
     try { fs.unlinkSync(file); } catch { /* consume best effort */ }
     if (!row || !row.text) return '';
     if (Number(row.at) && Date.now() - Number(row.at) > maxAgeMs) return '';
-    return String(row.text);
+    return { text: String(row.text), recallQuery: row.recallQuery };
   } catch { return ''; }
+}
+export function consumePromptContext(sid, options) {
+  return consumeTransport(sid, options)?.text || '';
 }
 const configFile = process.env.WHALE_CONFIG_FILE || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'config.json');
 
@@ -45,7 +48,10 @@ function identityBlock() {
     const whaleCfg = JSON.parse(fs.readFileSync(configFile, 'utf8')) || {};
     const identity = identityModule.loadIdentity(whaleCfg);
     // 静态身份：不传 platform/userId，避免把“当前说话者”写进 session 级 system prompt。
-    return identityModule.identityPrompt(identity, {}) || '';
+    const age = Number(whaleCfg.persona?.age);
+    const profile = Number.isInteger(age) && age > 0 && age < 120
+      ? '【当前角色】你是哦鲸鲸，昵称鲸鲸，' + age + '岁。当前角色资料优先于聊天里提到的旧设定。不要根据记忆猜测配置文件、版本数量或检索过程。' : '';
+    return [identityModule.identityPrompt(identity, {}), profile].filter(Boolean).join('\n');
   } catch (e) {
     console.error('[whale-context] identity config load failed:', e && e.message);
     return '';
@@ -303,14 +309,15 @@ export function apply(ctx, config = {}) {
   const memoryUrl = String(config.memoryUrl || process.env.WHALE_MEMORY_URL || 'http://127.0.0.1:8791');
   const memoryToken = resolveMemoryToken(config) || String(process.env.WHALE_MEMORY_TOKEN || '');
   const autoCache = new Map();
-  const pendingQuery = new Map();
+  const pendingQuery = new WeakMap();
   const addFor = (agent) => {
     const sid = agent && agent.session && agent.session.id;
     const scope = resolveSharedScope({ sessionId: sid, targetSessionId: resolveTarget(config), scope: config.scope || 'gui:whale' }, config);
     const corrections = recentCorrections(correctionsPath, scope);
     const oldTexts = corrections.map((x) => x.oldText).filter(Boolean);
     const extra = [recentDigest(digestPath, scope, { max: 12, maxChars: 900, exclude: oldTexts }), selfFactsBlock(selfMemoryPath, { max: 5, maxChars: 700 }), correctionsBlock(corrections)].filter(Boolean).join('\n\n');
-    const text = [identityBlock(), legacyContextText(config.env || process.env) + (extra ? '\n\n' + extra : '')].filter(Boolean).join('\n\n');
+    const taskPolicy = '你负责理解主人意图、对话、记忆与最终答复。简单查询直接调用已有专用工具。本机鲸鲸项目用 whale_project，其他本地目标仅按指定路径查，禁止擅自改查 GitHub。多步排查、改代码、长任务才交给可用的 subagent，转交时明确目标、路径、权限、验收条件，要求带证据交回，不让它对外发言或改聊天记忆。工具不可用或执行失败时如实说明，未收到结果不要声称完成。';
+    const text = [identityBlock(), taskPolicy, legacyContextText(config.env || process.env) + (extra ? '\n\n' + extra : '')].filter(Boolean).join('\n\n');
     addSection(agent && agent.ctx && agent.ctx.systemPrompt, text);
   };
   // 群/私聊独立会话：也给一段，但比主会话短（规矩少一点、自省少一点）。
@@ -325,35 +332,34 @@ export function apply(ctx, config = {}) {
     const text = [identityBlock(), buildContextText({ WHALE_PREFS_BLOCK: prefs, WHALE_SELFNOTE_BLOCK: self }) + (extra ? '\n\n' + extra : '')].filter(Boolean).join('\n\n');
     addSection(agent && agent.ctx && agent.ctx.systemPrompt, text);
   };
-  const withHiddenContext = (assembly, context) => {
-    const sid = String(context && context.agent && context.agent.session && context.agent.session.id || '');
-    if (!sid || !allowSession(sid)) return assembly;
-    const text = consumePromptContext(sid);
-    if (!text) return assembly;
-    const contexts = (assembly.contexts || []).filter((x) => x.name !== 'whale:transport-context');
-    contexts.push({ name: 'whale:transport-context', text, interpolate: false });
-    return { ...assembly, contexts };
-  };
   ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
-    const assembly = withHiddenContext(await next(), context);
-    if (config.autoRecall === false) return assembly;
+    let assembly = await next();
     const agent = context && context.agent;
     const sid = String(agent && agent.session && agent.session.id || '');
     if (!sid || !allowSession(sid)) return assembly;
+    const transport = consumeTransport(sid, { dir: config.promptContextDir || promptContextDir });
+    if (transport?.text) {
+      const contexts = (assembly.contexts || []).filter(x => x.name !== 'whale:transport-context');
+      contexts.push({ name: 'whale:transport-context', text: transport.text, interpolate: false });
+      assembly = { ...assembly, contexts };
+    }
+    const claimed = pendingQuery.get(agent);
+    pendingQuery.delete(agent);
+    if (config.autoRecall === false) return assembly;
     const scope = resolveSharedScope({ sessionId: sid, targetSessionId: resolveTarget(config), scope: config.scope || 'gui:whale' }, config);
     if (!scope) return assembly;
-    const rawQuery = pendingQuery.get(sid) || lastUserRaw(agent);
-    pendingQuery.delete(sid);
+    const rawQuery = transport?.recallQuery ?? claimed ?? lastUserRaw(agent);
+    const querySource = transport?.recallQuery != null ? 'transport' : claimed != null ? 'claimed' : 'history';
     const query = cleanRecallQuery(rawQuery);
-    if (!query || query.length < 2) return assembly;
-    const queryContext = parseAdapterContext(rawQuery, scope);
-    const cacheKey = sid + '\n' + query + '\n' + (queryContext.sender || '');
+    if (!query || query.length < 2 || /^(?:嗯+|哦+|好[的吧]?|哈哈+|晚安|早安|收到|谢谢|再见|明天再说吧)[。！~～]*$/.test(query)) return assembly;
+    const queryContext = parseAdapterContext(transport?.text || rawQuery, scope);
+    const cacheKey = sid + '\n' + scope + '\n' + query + '\n' + (queryContext.sender || '');
     const cached = autoCache.get(cacheKey);
-    let block = cached && Date.now() - cached.at < 5 * 60 * 1000 ? cached.text : '';
+    const cacheHit = Boolean(cached && Date.now() - cached.at < 15000);
+    let block = cacheHit ? cached.text : '';
     const startedAt = Date.now();
-    let items = [];
-    let cacheHit = Boolean(block);
-    if (!cached || Date.now() - cached.at >= 5 * 60 * 1000) {
+    let items = cached?.items || [];
+    if (!cacheHit) {
       items = await fetchAutoRecall({
         memoryUrl, token: memoryToken, scope, query, context: queryContext,
         isMaster: scope === mainScope,
@@ -372,10 +378,10 @@ export function apply(ctx, config = {}) {
       }
       block = autoRecallBlock(items, { max: Number(config.autoRecallTopK) || 3, maxChars: Number(config.autoRecallChars) || 500 });
       if (autoCache.size >= 100) autoCache.delete(autoCache.keys().next().value);
-      autoCache.set(cacheKey, { text: block, at: Date.now() });
+      if (block) autoCache.set(cacheKey, { text: block, items, at: Date.now() });
     }
     appendAutoRecallLog({
-      sid, scope, query: query.slice(0, 200), count: items.length,
+      sid, scope, query: query.slice(0, 200), querySource, count: items.length,
       chars: block.length, ms: Date.now() - startedAt, cache: cacheHit,
     });
     if (!block) return assembly;
@@ -396,20 +402,16 @@ export function apply(ctx, config = {}) {
     if (scope) return 'short';
     return '';
   };
+  // Subscribe once, including resumed agents whose session kind was bound after creation.
+  ctx.on('agent/inbox/claimed', ({ agent, message } = {}) => {
+    if (!agent) return;
+    const text = textOf(message);
+    pendingQuery.set(agent, isInjectedContext(text, message) ? '' : text);
+  });
   ctx.on('agent/created', ({ agent } = {}) => {
     const sid = agent && agent.session && agent.session.id;
     const mode = allowSession(sid);
     if (!mode) return;
-    // The current inbound message is claimed before system-prompt assembly, but
-    // is not in deriveMessages() yet. Remember it for the recall query.
-    try {
-      if (sid && agent.ctx && typeof agent.ctx.on === 'function') {
-        agent.ctx.on('agent/inbox/claimed', ({ message } = {}) => {
-          const text = textOf(message);
-          if (text) pendingQuery.set(sid, text);
-        });
-      }
-    } catch { /* best effort */ }
     if (mode === 'full') addFor(agent); else addShortFor(agent);
   });
   // A target can be resumed before the plugin was applied; add the section on

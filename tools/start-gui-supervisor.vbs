@@ -1,2 +1,5 @@
+Set fso = CreateObject("Scripting.FileSystemObject")
 Set sh = CreateObject("WScript.Shell")
-sh.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""<workspace>\chat\whale_gril\tools\gui-supervisor.ps1""", 0, False
+toolsDir = fso.GetParentFolderName(WScript.ScriptFullName)
+script = fso.BuildPath(toolsDir, "gui-supervisor.ps1")
+sh.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & script & """", 0, False

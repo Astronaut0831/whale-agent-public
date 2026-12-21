@@ -23,3 +23,22 @@ test('claim coverage reports missing active fact claims', () => {
     assert.equal(out.sample[0].id, 'f2');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('coverage separates shadow from active and reports the reverse direction', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-coverage-'));
+  try {
+    const memoriesFile = path.join(dir, 'memories.json');
+    const claimsFile = path.join(dir, 'claims.jsonl');
+    const facts = ['active', 'active', 'superseded', 'deleted'].map((state, i) => ({ id: 'f' + i, state }));
+    const claims = Array.from({ length: 5 }, (_, i) => ({
+      id: 'clm_f' + i, status: i === 1 ? 'shadow' : 'active', extractorVersion: 'v0-shadow',
+    }));
+    fs.writeFileSync(memoriesFile, JSON.stringify({ sessions: { demo: { items: facts } } }));
+    fs.writeFileSync(claimsFile, claims.map(x => JSON.stringify(x)).join('\n'));
+    const r = report({ memoriesFile, claimsFile });
+    assert.deepEqual([r.covered, r.activeCovered, r.shadowCovered, r.activeClaims], [2, 1, 1, 4]);
+    assert.deepEqual(r.blocked, { missingFact: 1, deleted: 1, inactive: 1, scopeMismatch: 0 });
+    fs.appendFileSync(claimsFile, '\n{');
+    assert.throws(() => report({ memoriesFile, claimsFile }), /invalid Claim JSON/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

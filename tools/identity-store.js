@@ -54,6 +54,7 @@ function normalizeMember(raw) {
     chatId: String(g && g.chatId || '').trim().slice(0, 120),
     alias: String(g && g.alias || '').trim().slice(0, 80),
     visible: g && g.visible === false ? false : true,
+    ...(g?.bot === true ? { bot: true } : {}),
   })).filter((g) => g.chatId);
   return {
     platform,
@@ -94,7 +95,7 @@ function save(dataDir, data) {
   const file = idFile(dataDir);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = file + '.tmp-' + process.pid;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 1), 'utf8');
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 1), { encoding:'utf8', flush:true });
   fs.renameSync(tmp, file);
 }
 
@@ -179,6 +180,7 @@ function decide(dataDir, id, decision, input = {}) {
       const byKey = new Map((identity.members || []).map((m) => [keyOf(m), m]));
       for (const member of candidate.members || []) {
         const key = keyOf(member);
+        if (data.map[key] && data.map[key] !== id) throw Error('账号已绑定其他身份，请先核对绑定');
         byKey.set(key, member);
         data.map[key] = id;
         keys.push(key);
@@ -227,6 +229,7 @@ function reopen(dataDir, id) {
   const candidate = data.candidates.find((c) => c.id === String(id || ''));
   if (!candidate) throw new Error('candidate not found');
   if (candidate.status === 'pending') return { candidate, already: true };
+  if (candidate.status === 'approved') throw Error('已确认的绑定请从成员资料维护');
   candidate.status = 'pending';
   candidate.decidedAt = 0;
   candidate.approvedBy = '';
@@ -267,13 +270,28 @@ function resolve(dataDir, { platform = '', userId = '', chatId = '' } = {}) {
   if (group && group.visible === false) return { known: false, role: 'hidden', id, platform: p, userId: u };
   return {
     known: true,
-    role: id === 'owner' ? 'owner' : 'member',
+    role: id === 'owner' ? 'owner' : group?.bot ? 'bot' : 'member',
     id,
     label: (group && group.alias) || item.label || id,
     platform: p,
     userId: u,
     chatId: String(chatId || ''),
   };
+}
+
+function groupBotNames(data, platform, chatId) {
+  const names = new Set();
+  for (const item of Object.values(data?.identities || {})) {
+    if (TARGETS.has(item.id)) continue;
+    for (const m of item.members || []) {
+      if (m.platform !== platform || data.map?.[keyOf(m)] !== item.id) continue;
+      const group = m.groups?.find(g => g.chatId === String(chatId));
+      if (!group?.bot || group.visible === false) continue;
+      const name = String(group.alias || item.label || '').trim();
+      if (name) names.add(name);
+    }
+  }
+  return [...names];
 }
 
 function upsertMember(dataDir, input = {}) {
@@ -284,6 +302,8 @@ function upsertMember(dataDir, input = {}) {
   if (!members.length) throw new Error('members required');
   if (members.some((m) => !hasName(m))) throw new Error('每个账号至少需要昵称或姓名');
   const data = load(dataDir);
+  if (input.expectedUpdate !== undefined && input.expectedUpdate !== (data.identities[id]?.updatedAt || 0))
+    throw Error('成员资料已更新，请取消编辑并刷新');
   const label = String(input.label || (data.identities[id] && data.identities[id].label) || id).trim().slice(0, 80);
   for (const m of members) {
     const key = keyOf(m);
@@ -291,6 +311,7 @@ function upsertMember(dataDir, input = {}) {
     if (old === 'owner' || old === 'whale' || old === 'relationship:owner') {
       throw new Error('core identity binding is read-only');
     }
+    if (old && old !== id) throw Error('账号已绑定其他成员，请先核对绑定');
     data.map[key] = id;
   }
   // remove stale map entries for this identity not present anymore
@@ -341,6 +362,7 @@ module.exports = {
   reopen,
   updateCandidate,
   resolve,
+  groupBotNames,
   upsertMember,
   removeMember,
   isOwnerScope,

@@ -552,7 +552,7 @@ function readCycles(dir) {
   }
 }
 
-test('adapter webhook: rapid A/B produces one prompt, one bubble, quote anchored to B', async () => {
+test('adapter webhook: rapid A/B produces one prompt, one bubble, no automatic quote', async () => {
   const broker = createFakeBroker();
   const setup = await setupAdapter({ broker });
   try {
@@ -583,12 +583,21 @@ test('adapter webhook: rapid A/B produces one prompt, one bubble, quote anchored
     assert.equal(items.length, 1);
     assert.equal(items[0].chatKey, 'wechat:wxid_master');
     assert.ok(items[0].cycleId);
-    assert.equal(items[0].meta.quoteText, 'B', 'quote anchor must be the latest admitted message');
+    assert.equal(items[0].meta.quoteText, '', 'no automatic quote without an explicit directive');
     assert.equal(items[0].cycleVersion, 2);
 
     const cycles = readCycles(setup.dir);
     assert.equal(cycles['wechat:wxid_master'].version, 2);
     assert.equal(cycles['wechat:wxid_master'].status, 'publishing');
+    const headers={'x-bot-token':'t','content-type':'application/json'};
+    const traceURL=setup.base+'/api/diagnostics';
+    assert.equal((await fetch(traceURL)).status,401);
+    const readTrace=async()=> (await fetch(traceURL,{headers})).json();
+    const before=await readTrace();
+    assert.deepEqual(before.rows.map(row=>row.events.at(-1).code),['outbox','outbox']);
+    assert.ok(!JSON.stringify(before).includes('wxid_master'));
+    await fetch(setup.base+'/api/bridge/outbox/ack',{method:'POST',headers,body:JSON.stringify({ids:[items[0].id],ok:true})});
+    assert.deepEqual((await readTrace()).rows.map(row=>row.events.at(-1).code),['ack','ack']);
   } finally {
     setup.dispose();
   }

@@ -81,3 +81,36 @@ test('split can be reopened and nickname is saved as alias on approval', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('only approved visible group bots contribute a scoped address hint', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-group-bots-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const members = [{ platform: 'qq', userId: '777', nickname: 'bot', groups: [
+    { chatId: '1', alias: '小鲸', bot: true }, { chatId: '2', alias: '另一群', bot: true, visible: false },
+    { chatId: '3', alias: '群友' },
+  ] }];
+  const names = (id, platform = 'qq') => identities.groupBotNames(identities.load(dir), platform, id);
+  const c = identities.propose(dir, { target: 'member', proposedId: 'test_bot', members }).candidate;
+  assert.deepEqual(names('1'), []);
+  identities.decide(dir, c.id, 'approved');
+  assert.deepEqual(names('1'), ['小鲸']);
+  assert.throws(() => identities.reopen(dir,c.id));
+  assert.equal(identities.resolve(dir, {platform:'qq',userId:'777',chatId:'1'}).role,'bot');
+  assert.deepEqual(names('1', 'wechat'), []);
+  assert.deepEqual(names('2'), []);
+  assert.deepEqual(names('3'), []);
+  identities.removeMember(dir, 'test_bot');
+  assert.deepEqual(names('1'), []);
+});
+
+test('a stale edit or a second member cannot take over an account', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-member-edit-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const m = {id:'p1',platform:'qq',userId:'42',nickname:'群友'};
+  identities.upsertMember(dir,m);
+  assert.throws(() => identities.upsertMember(dir, {...m,expectedUpdate:0}));
+  assert.throws(() => identities.upsertMember(dir, {...m,id:'p2'}));
+  const c = identities.propose(dir,{target:'member', proposedId:'p2', members:[m]}).candidate;
+  assert.throws(() => identities.decide(dir,c.id,'approved'));
+  assert.equal(identities.load(dir).map['qq:42'],'p1');
+});

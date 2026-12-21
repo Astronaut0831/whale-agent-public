@@ -22,10 +22,18 @@ test('style learning is preview-only until apply', async () => {
     assert.equal(getLearnt().styleCard.length, 0, 'learn must not auto-apply');
     assert.ok(getCandidate());
     assert.match(diff(), /候选/);
-    apply();
+    assert.throws(() => apply({ createdAt: cand.createdAt - 1 }));
+    apply({ createdAt: cand.createdAt });
+    assert.equal(getCandidate(), null);
+    assert.equal(stats().canUndo, true);
+    assert.throws(() => apply());
+    assert.throws(() => undo({ updatedAt: -1 }));
     assert.equal(getLearnt().styleCard[0], '被问技术问题先给结论');
     assert.match(notes(), /学到的说话方式/);
     undo();
+    assert.equal(stats().canUndo, false);
+    assert.throws(() => undo());
+    assert.equal(getCandidate(), null);
     assert.equal((getLearnt().styleCard || []).length, 0);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

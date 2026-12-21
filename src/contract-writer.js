@@ -1,6 +1,6 @@
 'use strict';
 
-/** Optional dual-write to contract shadow. Default off; never used by recall. */
+/** Dual-write Experience and Claim when enabled. Only active Claims enter recall. */
 const fs = require('node:fs');
 const path = require('node:path');
 const { toClaim } = require('./memory-contract');
@@ -27,8 +27,7 @@ function append(rows) {
   return true;
 }
 
-function recordFact({ scope = '', item = {} } = {}) {
-  if (!ENABLED || !item || !item.text) return false;
+function records({ scope = '', item = {} } = {}) {
   const expId = 'exp_' + String(item.id || '');
   const parts = String(scope || '').split(':');
   const experience = {
@@ -53,6 +52,12 @@ function recordFact({ scope = '', item = {} } = {}) {
   };
   if (!claim.evidence || !claim.evidence.length) claim.status = 'shadow';
   claim.validationIssues = validateClaim(claim);
+  return [experience, claim];
+}
+
+function recordFact({ scope = '', item = {} } = {}) {
+  if (!ENABLED || !item || !item.text) return false;
+  const [experience, claim] = records({ scope, item });
   const wrote = append([experience, claim]);
   if (wrote) {
     try {
@@ -64,4 +69,4 @@ function recordFact({ scope = '', item = {} } = {}) {
   return wrote;
 }
 
-module.exports = { setDataDir, setEnabled, enabled, recordFact };
+module.exports = { setDataDir, setEnabled, enabled, records, recordFact };

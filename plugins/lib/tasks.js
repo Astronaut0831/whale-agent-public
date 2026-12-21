@@ -4,6 +4,7 @@
  * 持久化在 data/tasks.json，重启不丢（运行中的任务重启后标记为 interrupted）。
  */
 
+import { writeFileAtomic } from '../../src/atomic-write.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { repoRoot } from './runtime.js';
@@ -18,26 +19,23 @@ function setDataDir(dir) {
 function load() {
   try {
     const d = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-    return { items: Array.isArray(d.items) ? d.items : [] };
-  } catch {
-    return { items: [] };
+    if (!Array.isArray(d.items)) throw Error('invalid task store');
+    return d;
+  } catch (error) {
+    if (error.code==='ENOENT') return {items:[]};
+    throw error;
   }
 }
 
 function save(d) {
-  try {
-    fs.mkdirSync(path.dirname(FILE), { recursive: true });
-    const tmp = FILE + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(d), 'utf8');
-    fs.renameSync(tmp, FILE);
-  } catch { /* ignore */ }
+  writeFileAtomic(FILE,JSON.stringify(d));
 }
 
-function enqueue({ chatId, chatType = 'private', ownerId = '', instruction = '' }) {
+function enqueue({ platform='wechat', chatId, chatType = 'private', ownerId = '', instruction = '' }) {
   const d = load();
   const id = 't_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
   const item = {
-    id, chatId: String(chatId || ''), chatType, ownerId: String(ownerId || ''),
+    id, platform, chatId: String(chatId || ''), chatType, ownerId: String(ownerId || ''),
     instruction: String(instruction || '').slice(0, 2000),
     status: 'queued', createdAt: Date.now(), startedAt: 0, endedAt: 0,
     steps: [], result: '', error: '', cancelled: false,
@@ -53,9 +51,9 @@ function enqueue({ chatId, chatType = 'private', ownerId = '', instruction = '' 
   return item;
 }
 
-function next() {
+function next(eligible = () => true) {
   const d = load();
-  const it = d.items.find((x) => x.status === 'queued');
+  const it = d.items.find((x) => x.status === 'queued' && eligible(x));
   if (!it) return null;
   it.status = 'running';
   it.startedAt = Date.now();

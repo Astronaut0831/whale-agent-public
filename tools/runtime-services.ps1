@@ -32,20 +32,3 @@ function Initialize-WhaleRuntimeEnvironment {
     $env:DEEPSEEK_API_KEY = $env:WHALE_DEEPSEEK_API_KEY
   }
 }
-
-function Find-WhaleWeChatBridge {
-  $process = Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -like '*examples\wechatauto_bridge.py*' } | Select-Object -First 1
-  if ($process) { return $process }
-  # The wrapper can be waiting between bot restarts.
-  return Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -match 'cmd\.exe.*\/c.*run-bridge\.bat' } | Select-Object -First 1
-}
-
-function Find-WhaleAdapter {
-  $process = Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -match 'dsh[\\/]+lib[\\/]+bin\.js"?\s+--profile\s+whale-agent' } | Select-Object -First 1
-  if ($process) { return $process }
-  return Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -match 'cmd\.exe.*\/c\s+dsh\s+--profile\s+whale-agent' } | Select-Object -First 1
-}

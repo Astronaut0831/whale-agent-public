@@ -46,6 +46,17 @@ function visible(claim, { scope = '', isMaster = false } = {}) {
   return false;
 }
 
+// v0-shadow is written by memory-contract.toClaim from a concrete fact.
+// Standalone Claims may have no materialization. Never re-enable an older
+// version by filtering before latestByFact.
+function lifecycleBlock(claim, fact) {
+  if (!fact) return claim.extractorVersion === 'v0-shadow' ? 'missingFact' : '';
+  if (fact.redactedText || fact.purgedAt || fact.state === 'deleted') return 'deleted';
+  if ((fact.state || 'active') !== 'active' || fact.superseded) return 'inactive';
+  if (fact.origin?.session && fact.origin.session !== claim.originScope) return 'scopeMismatch';
+  return '';
+}
+
 function toItem(claim, scoreValue) {
   return {
     id: claim.id,
@@ -62,10 +73,11 @@ function toItem(claim, scoreValue) {
   };
 }
 
-function recallClaims(claims, { scope = '', query = '', limit = 4, isMaster = false, excludeModalities = [] } = {}) {
+function recallClaims(claims, { scope = '', query = '', limit = 4, isMaster = false, factsById = new Map(), excludeModalities = [] } = {}) {
   const excluded = new Set((excludeModalities || []).map(String));
   return latestByFact(claims)
     .filter((c) => visible(c, { scope, isMaster }))
+    .filter((c) => !lifecycleBlock(c, factsById.get(factIdOf(c))))
     .filter((c) => !excluded.has(String(c.modality || '')))
     .map((c) => ({ ...c, score: score(query, c.value) }))
     .filter((c) => c.score > 0)
@@ -76,11 +88,12 @@ function recallClaims(claims, { scope = '', query = '', limit = 4, isMaster = fa
 
 function recallClaimsScored(claims, {
   scope = '', query = '', limit = 4, isMaster = false, factsById = new Map(), qv = null, excludeModalities = [],
+  now = Date.now(),
 } = {}) {
-  const now = Date.now();
   const excluded = new Set((excludeModalities || []).map(String));
   return latestByFact(claims)
     .filter((c) => visible(c, { scope, isMaster }))
+    .filter((c) => !lifecycleBlock(c, factsById.get(factIdOf(c))))
     .filter((c) => !excluded.has(String(c.modality || '')))
     .map((claim) => {
       const fact = factsById.get(factIdOf(claim)) || {};
@@ -109,4 +122,4 @@ function recallClaimsScored(claims, {
     .map(({ claim, total, semantic }) => ({ ...toItem(claim, total), semantic }));
 }
 
-module.exports = { recallClaims, recallClaimsScored, score, lexicalScore, visible, unpackVec };
+module.exports = { lifecycleBlock, recallClaims, recallClaimsScored, score, lexicalScore, visible, unpackVec };

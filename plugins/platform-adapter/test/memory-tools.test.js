@@ -17,7 +17,7 @@ test('注册记忆工具并带上 scope', async () => {
     },
   });
   assert.equal(ok, true);
-  assert.deepEqual(tools.map((t) => t.name), ['send_sticker', 'media_remember_current', 'download_current_image', 'image_search', 'send_image', 'qq_quote', 'qq_favorite_sticker', 'memory_recall', 'memory_add', 'identity_propose', 'memory_add_self', 'memory_correct', 'send_local_media', 'request_image']);
+  assert.deepEqual(tools.map((t) => t.name), ['send_sticker', 'media_remember_current', 'download_current_image', 'image_search', 'send_image', 'quote_message', 'qq_favorite_sticker', 'memory_recall', 'memory_add', 'identity_propose', 'memory_add_self', 'memory_correct', 'send_local_media', 'request_image']);
   for (const t of tools) {
     assert.equal(typeof t.output, 'object', `${t.name} must declare output`);
     assert.equal(typeof t.output.render, 'function', `${t.name} output.render`);
@@ -64,4 +64,25 @@ test('memory_correct tells the model to discard the old value', async () => {
   const out = await correct.execute({ old_hint: 'old', new_fact: 'new' });
   assert.equal(out.superseded, 2);
   assert.match(out.note, /Do not reuse/i);
+});
+
+test('strict recall binds caller scope and never falls back on missing decision support', async () => {
+  const tools = [];
+  const calls = [];
+  let response = { action: 'clarify', reason: 'conflicting_evidence', items: [{ text: 'hidden' }] };
+  registerMemoryTools({ tools: { register: tool => tools.push(tool) } }, {
+    memoryUrl: 'http://mem', scope: 'gui:whale',
+    fetchImpl: async (url, opts) => {
+      calls.push({ url, body: JSON.parse(opts.body) });
+      return { ok: true, json: async () => response };
+    },
+  });
+  const recall = tools.find(t => t.name === 'memory_recall');
+  const args = { intent: 'task', query: '寄件', asOf: 100, scope: 'foreign' };
+  assert.deepEqual(await recall.execute(args), { action: 'clarify', reason: 'conflicting_evidence', items: [] });
+  assert.deepEqual(calls[0], { url: 'http://mem/memory/decision',
+    body: { scope: 'gui:whale', isMaster: false, query: '寄件', intent: 'task', asOf: 100 } });
+  response = { items: [{ text: 'hidden' }] };
+  await assert.rejects(recall.execute(args), /invalid memory decision/);
+  assert.equal(calls.length, 2);
 });

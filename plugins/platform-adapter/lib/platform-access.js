@@ -1,4 +1,5 @@
 /** Per-platform access policy and observed-but-not-approved chats. */
+import { writeFileAtomic } from '../../../src/atomic-write.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { repoRoot } from '../../lib/runtime.js';
@@ -40,6 +41,10 @@ function defaults() {
   };
 }
 
+function preferences(groups, input) {
+  return Object.fromEntries(groups.filter(id=>['quiet','direct','lively'].includes(input?.[id])).map(id=>[id,input[id]]));
+}
+
 function normalize(input) {
   const d = defaults();
   const src = input && typeof input === 'object' ? input : {};
@@ -47,6 +52,8 @@ function normalize(input) {
     const p = src[platform] && typeof src[platform] === 'object' ? src[platform] : {};
     d[platform].groups = cleanIds(p.groups);
     d[platform].privates = cleanIds(p.privates);
+    const modes = preferences(d[platform].groups,p.participation);
+    if (Object.keys(modes).length) d[platform].participation = modes;
     if ('allowAllGroups' in d[platform]) d[platform].allowAllGroups = p.allowAllGroups === true;
     if ('owner' in d[platform]) d[platform].owner = String(p.owner || '').trim().slice(0, 64);
   }
@@ -70,7 +77,10 @@ export function updateAccess(platform, patch = {}) {
   if (Array.isArray(patch.privates)) all[p].privates = cleanIds(patch.privates);
   if ('allowAllGroups' in all[p]) all[p].allowAllGroups = patch.allowAllGroups === true;
   if ('owner' in all[p] && typeof patch.owner === 'string') all[p].owner = patch.owner.trim().slice(0, 64);
-  atomic(FILE, all);
+  const modes = preferences(all[p].groups,patch.participation ?? all[p].participation);
+  if (Object.keys(modes).length) all[p].participation = modes;
+  else delete all[p].participation;
+  writeFileAtomic(FILE, JSON.stringify(all,null,2));
   return all[p];
 }
 

@@ -43,7 +43,8 @@ export function buildGroupHistoryBlock(lines, stamp) {
 export function buildQuoteRefsBlock(refs) {
   const list = (Array.isArray(refs) ? refs : []).map((x) => '[#' + x.ref + '] ' + x.name + '：' + String(x.text || '').replace(/\s+/g, ' ').slice(0, 80));
   if (!list.length) return '';
-  return '\n\n【可引用消息】\n' + list.join('\n') + '\n（引用时用 ref，不要写平台 msgId）';
+  return '\n\n【可引用消息】\n' + list.join('\n')
+    + '\n（需要引用时，在回复最前面写 [引用 #qN]；引用当前消息写 [引用]；不引用就不写。只对首条气泡生效，adapter 会剥离标记。）';
 }
 
 function cleanGroupText(value) {
@@ -68,4 +69,15 @@ export function buildCleanGroupTranscript(rows, { currentName = '', currentText 
   const current = cleanGroupText(currentText);
   if (current) lines.push(String(currentName || '群友') + '：' + current);
   return lines.join('\n\n');
+}
+
+// Current user input stays last. The history is visible but is never a recall query.
+export function buildGroupCycleTranscript(history, snapshot, fallback = {}) {
+  const messages = snapshot.length ? snapshot : [fallback];
+  const ids = new Set(messages.map(m => String(m.messageId || '')).filter(Boolean));
+  const rows = history.filter(m => !ids.has(String(m.msgId || '')))
+    .map(m => ({ ...m, text: String(m.text || '').slice(0, 240) }));
+  for (const m of messages.slice(0, -1)) rows.push({ name: m.senderName, text: m.text, ts: m.ts });
+  const current = messages.at(-1);
+  return buildCleanGroupTranscript(rows, { currentName: current.senderName, currentText: current.text });
 }

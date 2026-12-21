@@ -1,5 +1,14 @@
 # Task 执行与人设隔离
 
+## 2026-12-18 当前入口与权限
+
+QQ 的 /task 只接受经过请求头令牌认证、发送者和私聊会话号都等于当前配置主人的明确私聊指令。群聊、转述式指令、空主人、缺消息 ID 和身份冲突拒绝。微信沿用微信主人权限。列表、按编号取消和批量取消均限制在原平台、会话和主人。旧队列缺平台字段时按微信处理。
+
+任务会话按平台和会话复用，注册为 task 后才执行，不进入聊天长期记忆。工作进程串行取在线平台任务，启动和回传前核对主人，完成消息进入原平台 outbox。取消排队中的任务可阻止执行，运行中取消仅协作检查和抑制结果，不能撤销实际操作。状态 done 表示执行结束，不能证明回传成功。重启中断的任务不自动重跑。
+
+以下早期方案和约束保留设计背景。
+
+
 日期：2026-11-17  
 状态：ACTIVE  
 相关：[L1 审计](audits/2026-11-15-l1-gateway.md) · [CAPABILITY-MAP.md](CAPABILITY-MAP.md) · [STANDARDS.md](STANDARDS.md)
@@ -193,7 +202,7 @@ taskTimer 现在走：
 ```text
 taskTimer
   → runGuiTask(item)
-      scope = task:wechat:{u|g}:{chatId}
+      scope = task:wechat:{u|g}:{chatId} 或 task:qq:u:{ownerQQ}
       data/task-sessions.json 查/建 session
       session/create { workspaceId: whale }
       GUI broker prompt

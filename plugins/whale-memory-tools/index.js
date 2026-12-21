@@ -2,6 +2,7 @@
 
 import path from 'node:path';
 import fs from 'node:fs';
+import { projectTool } from '../platform-adapter/lib/project-tool.js';
 import { registerMemoryTools } from '../platform-adapter/lib/memory-tools.js';
 import { resolveTarget, resolveMemoryToken, repoRoot } from '../lib/runtime.js';
 import { resolveScope as resolveSharedScope } from '../lib/scope.js';
@@ -12,7 +13,13 @@ export const name = 'whale-memory-tools';
 export const inject = ['agents'];
 
 // Only global tools belong here. Scoped tools (memory_*, bili_watch) stay visible.
-const CHAT_GLOBAL_TOOLS = ['web_search', 'web_fetch', 'present', 'read_image'];
+const CHAT_GLOBAL_TOOLS = [
+  'web_search', 'web_fetch', 'present', 'read_image',
+  'mcp__aimodels__comfy_status', 'mcp__aimodels__ensure_comfyui',
+  'mcp__aimodels__generate_image', 'mcp__aimodels__edit_image',
+  'mcp__aimodels__img2img', 'mcp__aimodels__face_swap',
+  'mcp__aimodels__text_to_speech',
+];
 const HERMES_SECTIONS = new Set(['memory:notes', 'memory:profile', 'memory:onboarding']);
 
 function chatFiles(config = {}) {
@@ -90,6 +97,9 @@ export function apply(ctx, config = {}) {
       isMaster: resolveIsMaster(config, process.env),
       adapterUrl: String(process.env.WHALE_ADAPTER_URL || config.adapterUrl || 'http://127.0.0.1:8788'),
     });
+    if (ok && scope === 'gui:whale' && String(sid) === String(effective.targetSessionId)) {
+      agent.ctx.tools.register(projectTool(repoRoot));
+    }
     if (ok) registered.add(String(sid));
   };
   ctx.on('agent/created', ({ agent } = {}) => attach(agent));

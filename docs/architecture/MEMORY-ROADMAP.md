@@ -4,6 +4,18 @@
 状态：ACTIVE  
 用途：回答“记忆模块现在到哪、离目标差什么、下一步做什么”。
 
+## 2026-12-17 执行顺序
+
+[历史记忆治理](audits/2026-12-17-memory-governance.md) 已在现网执行。历史孤立项全部终止。保留 9 条有后续版本的错侧引文供复核。等待用户自然使用积累真实问答，暂不调整排序或扩大删除范围。
+
+1. [ADR-0028](adr/0028-memory-restore-and-correction.md) 已在隔离环境验证恢复预检、中断回滚、纠正回流和重放。已验证合成快照在空库恢复纠正关系。[ADR-0029](adr/0029-memory-snapshots-and-repair.md) 已验证 v2 日志恢复与缺失 Claim 精确补写。[ADR-0030](adr/0030-correction-transaction-and-merge.md) 已演练纠正跨文件失败和审批竞争。[ADR-0032](adr/0032-memory-evidence-and-writes.md) 已演练普通抽取与删除中断、失败游标和私聊证据判断。下一步评估冲突快照合并、同步写入开销和长期容量。保留策略确定前不自动清理或恢复。
+2. 已有 34 道合成配对题和九组离线对照。event 保持留出正例命中，但尚有拒答误返。补本地提问时间、证据和真实拒答样本，采集回答后再评估语义。固定词面阈值有回退，维持默认排序。单独评估按需判断的误答、过度拒答和追问质量，不能用规则单测推断答案质量。
+3. 根据存量差异和故障演练结果评估存储调整，暂不引入第二套事实写入路径。
+
+## 2026-12-15 执行顺序（历史）
+
+优先按 [ADR-0027](adr/0027-memory-recall-lifecycle.md) 处理生命周期分叉和删除。随后补时间、知识更新、拒答的留出题，再验证检索策略与纠正回流。下方旧数量与优先级仅作历史依据。暂不改默认排序、启用自动清理或迁移图数据库。
+
 ## 1. 目标
 
 不是模拟人脑，而是做一个可解释、可验证的长期记忆系统：
@@ -31,7 +43,7 @@ canonical schema 草案见 [MEMORY-CANONICAL-V1](MEMORY-CANONICAL-V1.md)；
 |---|---|---|---|
 | 工作记忆 | 当前任务维持 | DSH context + chat-budget | 有，受 token 限制 |
 | 情景记忆 | 可靠记录经历 | `memory-episodes.jsonl` | 有，编码不可靠 |
-| 语义记忆 | 稳定事实/概念 | `memories.json` + `memory-claims.jsonl` + digest | Claim 1489/1489 覆盖，默认 recall；fact 仍是写入物化 |
+| 语义记忆 | 稳定事实/概念 | `memories.json` + `memory-claims.jsonl` + digest | Claim 默认召回，fact 记录物化状态。双向覆盖见 claim-store-coverage |
 | 实体/属性 | 主体/属性/谓词索引 | registry + shadow 标注 | 50 条抽样 40/10，噪声，不写 active |
 | 在场/受众 | 谁在场/谁能看 | presence index + API + recall enrichment | 默认 enrich；withPresence:false 可关 |
 | 模态/否定 | 主张的语气/条件 | active Claim + recall 元数据 | latest quoted139/conditions53；已透出 modality/polarity；未过滤 |
@@ -44,7 +56,7 @@ canonical schema 草案见 [MEMORY-CANONICAL-V1](MEMORY-CANONICAL-V1.md)；
 | 自我叙事 | 连续自我 | storyline + version/approve/rollback | v1 approved；未注入 |
 | 元记忆 | 知道不确定性 | confidence | 静态字段，无校准 |
 
-## 3. 当前真实证据
+## 3. 历史证据
 
 ```text
 memory-episodes.jsonl    13376 条
@@ -95,7 +107,7 @@ salientForReplay
   只在离线巩固里影响 importance
 ```
 
-## 6. 待办优先级
+## 6. 历史待办优先级
 
 ### P0 审核质量（2026-12-03 框架改动后新增）
 

@@ -31,10 +31,15 @@ export function createQuoteRefStore({ file, ttlMs = TTL_MS, now = Date.now, log 
     }
   };
 
-  const remember = (scope, rows, currentMsgId = '') => {
+  const remember = (scope, rows, currentMsgId = '', current = {}) => {
     const valid = (Array.isArray(rows) ? rows : []).filter((m) => String(m && m.msgId || '').trim());
     if (currentMsgId && !valid.some((m) => String(m.msgId) === String(currentMsgId))) {
-      valid.push({ msgId: String(currentMsgId), name: '当前消息', text: '', role: 'user' });
+      valid.push({
+        msgId: String(currentMsgId),
+        name: String(current && current.name || '当前消息'),
+        text: String(current && current.text || '').slice(0, 1000),
+        role: 'user',
+      });
     }
     const recent = valid.slice(-12);
     const map = new Map();

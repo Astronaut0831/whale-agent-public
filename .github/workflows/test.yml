@@ -22,6 +22,9 @@ jobs:
         with:
           node-version: 24
       - run: npm test
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tools/service-lifecycle.test.ps1
       - run: npm run acceptance
       - run: node tools/acceptance/cycle-outbox.mjs
       - run: npm ci --prefix tools/platform-console

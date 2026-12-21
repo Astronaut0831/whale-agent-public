@@ -11,17 +11,13 @@ export interface PortStatus {
 export interface Status {
   at: number;
   ports: PortStatus[];
-  adapter: { ok: boolean; status?: number; error?: string };
-  wechat: { ready: boolean; readyAt: string | null; pid: number | null; alive: boolean };
-  qqTransport: null | {
-    connected?: boolean;
-    starting?: boolean;
-    lastInboundAt?: number;
-    lastOutboundAt?: number;
-    lastError?: string;
-    selfId?: string;
-    nickname?: string;
-  };
+  sizes?: {name:string;bytes:number|null;missing?:boolean}[];
+  consoleProtocol?:number;
+  adapter: { consoleProtocol?:number; ok: boolean; status?: number; error?: string };
+  services: ServicesState | null;
+  serviceError?: string;
+  wechat: ServicesState['wechatBridge'] | null;
+  qqTransport: ServicesState['qqTransport'] | null;
   snowluma: { url: string; webui: boolean; onebot: boolean };
   links: { gui: string; snowluma: string };
 }
@@ -40,6 +36,8 @@ export async function fetchLogs(source: string, tail = 100): Promise<string[]> {
 }
 
 export interface PlatformAccess {
+  participation?: Record<string,string>;
+  previousOwner?:string;
   groups: string[];
   privates: string[];
   allowAllGroups?: boolean;
@@ -108,21 +106,22 @@ export async function saveOnline(platform: 'qq' | 'wechat', online: boolean): Pr
   assertOk(d, 'save online failed');
 }
 
-export async function fetchPersona(): Promise<string> {
+export async function fetchPersona(): Promise<{persona:string;protectedText:string;revision:string}> {
   const r = await fetch('/api/persona');
   if (!r.ok) throw new Error('persona HTTP ' + r.status);
   const d = await r.json();
-  return String(d.persona || '');
+  return d;
 }
 
-export async function savePersona(persona: string): Promise<void> {
+export async function savePersona(persona:string, revision:string): Promise<string> {
   const r = await fetch('/api/persona', {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ persona }),
+    body: JSON.stringify({ persona,revision }),
   });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || 'save persona HTTP ' + r.status);
+  return d.revision;
   assertOk(d, 'save persona failed');
 }
 
@@ -184,6 +183,7 @@ export async function deleteSlangEntry(id: string): Promise<void> {
 }
 
 export interface IdentityMember {
+  groups?: { chatId: string; alias: string; visible: boolean; bot?: boolean }[];
   platform: 'qq' | 'wechat';
   userId: string;
   nickname?: string;
@@ -192,6 +192,8 @@ export interface IdentityMember {
 }
 
 export interface IdentityCandidate {
+  aliases?: string[];
+  label?: string;
   id: string;
   target: string;
   members: IdentityMember[];
@@ -209,7 +211,7 @@ export interface IdentityCandidate {
 
 export interface IdentityState {
   ok: boolean;
-  identities: Record<string, { id: string; label: string; members: IdentityMember[]; updatedAt: number }>;
+  identities: Record<string, { id: string; label: string; aliases?: string[]; members: IdentityMember[]; updatedAt: number }>;
   map: Record<string, string>;
   candidates: IdentityCandidate[];
 }
@@ -240,21 +242,20 @@ export async function resolveIdentity(platform: string, userId: string, chatId =
   return d.result;
 }
 
-export async function saveIdentityMember(body: {
-  id: string; label: string; platform: 'qq' | 'wechat'; userId: string; nickname?: string; aliases?: string[];
-  groupChatId?: string; groupAlias?: string; groupVisible?: boolean;
-}): Promise<void> {
+export function validateGroups(members: IdentityMember[]) {
+  for (const member of members) {
+    const ids = (member.groups || []).map(g => g.chatId.trim());
+    if (ids.some(id => !id)) throw Error('请填写群号或移除空规则');
+    if (new Set(ids).size !== ids.length) throw Error('同一账号在每个群只需要一条规则');
+  }
+}
+
+export async function saveIdentityMember(body: IdentityState['identities'][string]): Promise<void> {
   const r = await fetch('/api/identity/member', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
-      id: body.id, label: body.label, aliases: body.aliases || [],
-      members: [{
-        platform: body.platform, userId: body.userId, nickname: body.nickname, displayName: body.nickname,
-        groups: body.groupChatId ? [{ chatId: body.groupChatId, alias: body.groupAlias || '', visible: body.groupVisible !== false }] : [],
-      }],
-    }),
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || 'identity member HTTP ' + r.status);
+  const d = await r.json();
+  if (!r.ok || !d.ok) throw new Error(d.error || '保存失败 ' + r.status);
 }
 
 export async function removeIdentityMember(id: string): Promise<void> {
@@ -297,6 +298,7 @@ export async function updateIdentityCandidate(id: string, members: IdentityMembe
 }
 
 export interface FactEntry {
+  validFrom?: number; validTo?: number;
   index: number;
   id: string;
   text: string;
@@ -347,12 +349,12 @@ export async function fetchProvenance(messageId: string): Promise<any> {
   return d;
 }
 
-export async function saveFact(scope: string, id: string, patch: Partial<FactEntry>): Promise<void> {
-  await factsCall({ scope, op: 'edit', id, ...patch });
+export async function saveFact(scope: string, id: string, patch: Partial<FactEntry>, expected?: Partial<FactEntry>): Promise<void> {
+  await factsCall({ scope, op: 'edit', id, ...patch, expected });
 }
 
-export async function removeFact(scope: string, id: string): Promise<void> {
-  await factsCall({ scope, op: 'remove', ref: id });
+export async function removeFact(scope: string, id: string, expected?: Partial<FactEntry>): Promise<void> {
+  await factsCall({ scope, op: 'remove', ref: id, expected });
 }
 
 export interface CorrectionCandidate {
@@ -421,12 +423,13 @@ export interface StyleCorpus {
   id: string; text: string; kind: 'positive' | 'bad'; context?: string; pairing?: string; ts?: number;
 }
 export interface StyleState {
+  model?: {source:string;provider:string;model:string;configured:boolean;error:string};
   ok: boolean;
-  stats: { feedback: number; high: number; low: number; corpus: number; version: number; candidate: boolean };
+  stats: { feedback: number; high: number; low: number; corpus: number; version: number; canUndo?: boolean; candidate: boolean };
   feedback: StyleFeedback[];
   corpus: StyleCorpus[];
-  learnt: { version?: number; styleCard?: string[]; negativeRules?: string[]; exemplars?: Array<{ context: string; reply: string }> };
-  candidate: null | { version?: number; styleCard?: string[]; negativeRules?: string[]; exemplars?: Array<{ context: string; reply: string }> };
+  learnt: { updatedAt?: number; version?: number; styleCard?: string[]; negativeRules?: string[]; exemplars?: Array<{ context: string; reply: string }> };
+  candidate: null | { createdAt?: number; evidence?: string[]; version?: number; styleCard?: string[]; negativeRules?: string[]; exemplars?: Array<{ context: string; reply: string }> };
 }
 
 export async function fetchStyle(): Promise<StyleState> {
@@ -449,23 +452,43 @@ export async function addStyleCorpus(body: { text: string; kind: 'positive' | 'b
   assertOk(d, 'style operation failed');
 }
 
-export async function styleAction(action: 'learn' | 'apply' | 'undo'): Promise<{ diff?: string }> {
-  const r = await fetch('/api/style/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+export async function styleAction(action: 'learn' | 'apply' | 'undo', options: object = {}): Promise<{ diff?: string }> {
+  const r = await fetch('/api/style/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(options) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || 'style HTTP ' + r.status);
   return d;
 }
 
-export interface ServicesState {
-  snowluma: { webui: boolean; onebot: boolean };
-  qqTransport: { running: boolean; lastError: string };
-  wechatBridge: { running: boolean; ready: boolean; stopFlag: boolean };
+interface BridgeStatus {
+  running: boolean;
+  stopFlag: boolean;
+  unverified: boolean;
+  alive: boolean;
+  heartbeatFresh: boolean;
+  authenticated: boolean;
+  ready: boolean;
 }
 
-export async function fetchServices(): Promise<ServicesState> {
-  const r = await fetch('/api/services');
-  if (!r.ok) throw new Error('services HTTP ' + r.status);
-  return r.json();
+export interface ServicesState {
+  stackStopped: boolean;
+  legacyGuiSupervisor: boolean;
+  signalsUnavailable: boolean;
+  snowluma: { webui: boolean; onebot: boolean };
+  qqTransport: BridgeStatus & {
+    connected: boolean;
+    starting: boolean;
+    lastInboundAt?: number;
+    lastOutboundAt?: number;
+    lastError: string;
+    selfId: string | null;
+    nickname: string | null;
+  };
+  wechatBridge: BridgeStatus & {
+    initialized: boolean;
+    upstream: boolean;
+    readyAt: string | null;
+    pid: number | null;
+  };
 }
 
 export async function startConsoleService(
@@ -501,6 +524,11 @@ export interface ModelProvider {
   id: string; label: string; baseUrl: string; model: string; models: string[]; hint?: string;
 }
 export interface ModelState {
+  judge?: {provider:string; baseUrl:string; model:string; timeoutMs:number};
+  judgeCurrent?: {provider:string; model:string; mock:boolean; timeoutMs:number};
+  judgeFallback?: boolean;
+  judgeWarning?: string;
+  style?: StyleState['model'];
   ok: boolean;
   current: null | { provider: string; providerLabel: string; model: string; baseUrl: string; mock: boolean; keyMasked: string };
   providers: ModelProvider[];
@@ -511,7 +539,7 @@ export async function fetchModel(): Promise<ModelState> {
   if (!r.ok) throw new Error('model HTTP ' + r.status);
   return r.json();
 }
-export async function saveJudgeModel(body: { provider: string; baseUrl: string; model: string; apiKey?: string; timeoutMs?: number }): Promise<void> {
+export async function saveJudgeModel(body: { provider: string; baseUrl: string; model: string; timeoutMs?: number } | { follow:true }): Promise<void> {
   const r = await fetch('/api/model/judge', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || 'judge model HTTP ' + r.status);
@@ -524,3 +552,31 @@ export async function saveModel(body: { provider: string; baseUrl: string; model
 
 
 
+
+export async function labelMemory(source:string,item:ReplySample,label:string){
+  return replyRequest('feedback',{kind:'memory',source,key:item.key,revision:item.memoryRevision || 0,label});
+}
+export interface ReplySample {
+  memoryLabel?:string; memoryRevision?:number;
+  key: string; ts: number; context: string; text: string; score?: number;
+  reason?: string; revision: number; includeContext: boolean;
+}
+export interface ReplyPage {
+  source?: string;
+  sources: { id: string; label: string; rated: number; pending: number }[];
+  items: ReplySample[];
+}
+async function replyRequest(route: 'data'|'feedback', body: object) {
+  const res = await fetch('/api/style/' + route, {
+    method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify(body),
+  });
+  const result = await res.json();
+  if (!res.ok || !result.ok) throw Error(result.error || '读取或提交失败，请刷新');
+  return result;
+}
+export function fetchReplies(source: string, rated: boolean): Promise<ReplyPage> {
+  return replyRequest('data', { source, rated });
+}
+export function rateReply(source:string, item:ReplySample, score:number, reason:string, includeContext:boolean) {
+  return replyRequest('feedback', {source, key:item.key, revision:item.revision, score, reason, includeContext});
+}

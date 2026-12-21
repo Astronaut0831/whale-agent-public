@@ -67,6 +67,17 @@ async function checkAsyncRetry() {
   try {
     const port = await listen(server);
     const base = 'http://127.0.0.1:' + port;
+    const statusUrl = base + '/api/bridge/status';
+    const denied = await fetch(statusUrl);
+    if (denied.status !== 401) throw new Error('bridge observations require adapter token');
+    await postJson(base + '/api/bridge/heartbeat', {
+      platform: 'wechat', pid: 123, listener: true, uia: true, account_ok: true, account: 'private-fixture',
+    }, 't');
+    const headers = { 'x-bot-token': 't' };
+    await fetch(base + '/api/bridge/outbox?platform=qq&limit=1', { headers });
+    const signals = await (await fetch(statusUrl, { headers })).json();
+    if (signals.wechat?.pid !== 123 || !signals.wechat.authenticated || !signals.qqPollAt ||
+        JSON.stringify(signals).includes('private-fixture')) throw new Error('invalid bridge observations');
     const payload = {
       chat_id: 'wxid_master', chat_type: 'private', sender_id: 'wxid_master',
       msg_id: 'accept-retry-1', text: '测试',

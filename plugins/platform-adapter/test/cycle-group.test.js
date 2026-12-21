@@ -263,6 +263,7 @@ function createFakeBroker() {
       return { text: '收到', traceId: 't' + broker.prompts.length, turn: broker.prompts.length, seq: broker.prompts.length };
     },
     async call(method) {
+      if (method === 'session/create') return { sessionId: 'sid-isolated-group' };
       if (method === 'session/list') return { items: [] };
       if (method === 'session/page') return { records: [] };
       return {};
@@ -594,7 +595,7 @@ test('adapter group webhook: judge=false is ignored, judge=true admits and dedup
     assert.equal(admitted.data.version, 1);
 
     await waitFor(() => broker.prompts.length === 1);
-    assert.match(broker.prompts[0].text, /鲸鲸在吗/);
+    assert.match(broker.prompts[0].text, /今天天气不错[\s\S]*鲸鲸在吗/);
     assert.equal(readCycles(setup.dir)['wechat:g@chatroom'].version, 1);
 
     const duplicate = await hook(setup.base, {
@@ -614,4 +615,19 @@ test('adapter group webhook: judge=false is ignored, judge=true admits and dedup
   } finally {
     setup.dispose();
   }
+});
+
+test('group webhook: other targets stay background and open questions bypass an unavailable judge', async () => {
+  const broker = createFakeBroker();
+  const setup = await setupGroupAdapter({ broker });
+  try {
+    const base = { chat_id: 'g@chatroom', chat_type: 'group', sender_id: 'u1', sender_name: '群友', timestamp: Date.now() };
+    const other = await hook(setup.base, { ...base, msg_id: 'other', at_others: true, text: '鲸鲸在吗' });
+    assert.equal(other.data.reason, 'at_other');
+    const open = await hook(setup.base, { ...base, msg_id: 'open', text: '有人知道怎么用吗' });
+    assert.equal(open.data.queued, true);
+    await waitFor(() => broker.prompts.length === 1);
+    assert.match(broker.prompts[0].text, /鲸鲸在吗[\s\S]*有人知道怎么用吗/);
+    assert.doesNotMatch(broker.prompts[0].text, /本轮群聊对象/);
+  } finally { setup.dispose(); }
 });

@@ -19,6 +19,14 @@ test('local media accepts a file inside the allowed root', () => {
     const rec = enqueueLocalMedia({ body: { scope: 'qq:u:1', file, kind: 'record' }, enqueue: (x) => calls.push(x), allowedRoot: dir });
     assert.equal(rec.status, 200);
     assert.equal(calls[1].kind, 'record');
+    const audio = path.join(dir, 'voice.flac');
+    fs.writeFileSync(audio, 'fLaC');
+    const voice = enqueueLocalMedia({ body: { scope: 'qq:u:1', file: audio, kind: 'file' }, enqueue: (x) => calls.push(x), allowedRoot: dir });
+    assert.equal(voice.status, 200);
+    assert.equal(calls[2].kind, 'record');
+    const wx = enqueueLocalMedia({ body: { scope: 'wechat:u:1', file: audio, kind: 'file' }, enqueue: (x) => calls.push(x), allowedRoot: dir });
+    assert.equal(wx.status, 200);
+    assert.equal(calls[3].kind, 'file');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

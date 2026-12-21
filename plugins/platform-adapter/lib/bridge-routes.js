@@ -2,10 +2,18 @@ import { ack, deadItems, resetSending, take, takeOrWait } from './outbox.js';
 import { applyOutboxAck } from './outbox-ack.js';
 import { sendJson } from './http-utils.js';
 
-export function createBridgeRoutes({ coordinator, touchOnline, log }) {
+export function createBridgeRoutes({ coordinator, touchOnline, log, diagnostics }) {
+  // Per-adapter observations. Never persist account data or confuse an
+  // operator's online switch with evidence of a running transport.
+  let wechat = null;
+  let qqPollAt = null;
   return async function handleBridgeRoute(req, res, url, readJson) {
+    if (req.method === 'GET' && url.pathname === '/api/bridge/status') {
+      return sendJson(res, 200, { ok: true, wechat, qqPollAt });
+    }
     if (req.method === 'GET' && url.pathname === '/api/bridge/outbox') {
       const platform = String(url.searchParams.get('platform') || 'wechat');
+      if (platform === 'qq') qqPollAt = Date.now();
       touchOnline(platform);
       const wait = Math.max(0, Math.min(30000, Number(url.searchParams.get('wait') || 0) || 0));
       // cycle 模式下 bridge 必须一次只取 1 条（limit=1），否则拿在手里的旧气泡无法被取消；
@@ -25,6 +33,7 @@ export function createBridgeRoutes({ coordinator, touchOnline, log }) {
       const body = await readJson();
       const ok = body.ok !== false;
       const result = ack(body.ids, ok);
+      diagnostics?.acknowledge(result);
       // 只有「当前 cycleId + chatKey」完全匹配的气泡才推进 coordinator；
       // 旧 cycle 的迟到 ack 不能关闭新 cycle；失败重排的旧气泡要重新取消。
       const ackSummary = applyOutboxAck({
@@ -64,7 +73,15 @@ export function createBridgeRoutes({ coordinator, touchOnline, log }) {
 
     if (req.method === 'POST' && url.pathname === '/api/bridge/heartbeat') {
       const body = await readJson();
-      touchOnline(String(body.platform || 'wechat'));
+      const platform = String(body.platform || 'wechat');
+      if (platform === 'wechat') {
+        wechat = {
+          at: Date.now(), pid: Number.isSafeInteger(body.pid) ? body.pid : null,
+          listener: body.listener === true, uia: body.uia === true,
+          authenticated: body.account_ok === true, resting: body.rest === true,
+        };
+      }
+      touchOnline(platform);
       return sendJson(res, 200, { ok: true });
     }
   };

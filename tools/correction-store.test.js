@@ -34,7 +34,7 @@ test('correction candidate rejects multi-speaker transcript blocks', () => {
     assert.throws(() => store.propose(dir, {
       scope: 'qq:g:1',
       oldHint: '旧值',
-      newFact: '群聊 QQ 744249866：一整段',
+      newFact: '群聊 QQ 100000001：一整段',
     }), /transcript/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

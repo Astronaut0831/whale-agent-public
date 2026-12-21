@@ -37,7 +37,7 @@ const REGISTRY = [
     key: 'mediaCleanup',
     path: 'features.mediaCleanup',
     label: '启动时清理媒体缓存',
-    desc: '清 data/media-cache 里 7 天前的图片/语音（storage.mediaKeepDays 可调）。关掉=永不清理。',
+    desc: '清 data/media-cache 和本地 AI 输出（D:\\AI\\out）里超期的图片/语音；storage.mediaKeepDays / mediaMaxMB 可调，aiOutDir 可另配。关掉=永不清理。',
     default: true,
   },
   {

@@ -102,7 +102,8 @@ function parseSseLines(bufferText) {
 }
 
 class DeepSeekClient {
-  constructor({ config, logger }) {
+  constructor({ config, logger, fixedSettings }) {
+    this.fixedSettings = fixedSettings;
     this.config = config;
     this.logger = logger;
     // OpenCode Go 要求客户端自报身份 + 一个稳定的会话号（用于路由和 prompt 缓存）。
@@ -113,7 +114,7 @@ class DeepSeekClient {
 
   /** 设置面板保存后调用，立即生效，无需重启 */
   reload() {
-    const rt = resolveRuntime(this.config);
+    const rt = resolveRuntime(this.config, this.fixedSettings);
     this.runtime = rt;
     this.provider = rt.provider;
     this.providerLabel = rt.providerLabel;
@@ -141,6 +142,7 @@ class DeepSeekClient {
    * 免得主人正在聊天时，她只会重复「钥匙不对」。
    */
   switchFallback() {
+    if (this.fixedSettings) return null;
     try {
       const { loadSettings, saveSettings, PROVIDERS } = require('./config');
       const saved = (this.runtime && this.runtime.keys) || loadSettings(this.config).keys || {};
@@ -395,15 +397,16 @@ class DeepSeekClient {
   }
 
   /** 非流式，返回完整文本 */
-  async complete({ system, turns, maxTokens, skipGovernor = false }) {
+  async complete({ system, turns, maxTokens, skipGovernor = false, signal }) {
     let lastErr = null;
     let sawDegenerate = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       // 第一次用用户配的参数；发现跑飞或撞长度上限后，用更稳的参数再要一遍
       const safe = attempt > 0;
       try {
+        signal?.throwIfAborted();
         const payload = this.buildPayload({ system, turns, stream: false, maxTokens, safe });
-        const { res } = await this._open(payload, { stream: false });
+        const { res } = await this._open(payload, { stream: false, signal });
         if (res.statusCode !== 200) throw await this._errorFrom(res);
         const raw = await this._readAll(res);
         let json;
@@ -437,12 +440,14 @@ class DeepSeekClient {
       } catch (err) {
         lastErr = err;
         const llmErr = err instanceof LlmError ? err : new LlmError(FRIENDLY.default, { detail: String(err && err.message) });
+        if (signal?.aborted) throw new LlmError(FRIENDLY.timeout, { code:'aborted' });
         if (!llmErr.retryable || attempt === 2 || llmErr.code === 'aborted') {
           // 接口错误时如果之前已经拿到过跑飞的文本，至少给个能用的短句
           if (sawDegenerate && llmErr.retryable) break;
           throw llmErr;
         }
-        await sleep(700);
+        if (signal) await require('node:timers/promises').setTimeout(700,undefined,{signal});
+        else await sleep(700);
       }
     }
     if (lastErr) throw lastErr;
@@ -453,7 +458,7 @@ class DeepSeekClient {
    * 测试当前配置能不能连上、模型能不能回话。给设置面板的「测试连接」用。
    * @returns {Promise<{ok: boolean, provider: string, model: string, ms: number, sample?: string, message?: string}>}
    */
-  async probe() {
+  async probe({signal} = {}) {
     const started = Date.now();
     const base = {
       provider: this.provider,
@@ -467,6 +472,7 @@ class DeepSeekClient {
     }
     try {
       const sample = await this.complete({
+        signal,
         system: '你是连接测试助手。',
         turns: [{ role: 'user', content: '只回复两个字：咕噜' }],
         maxTokens: 32,

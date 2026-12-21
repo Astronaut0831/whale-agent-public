@@ -63,13 +63,15 @@ web                  DSH GUI :3080
 
 ### 3. 启动
 
-先启动 DSH `web` profile，并按 Profiles 文档设好目标聊天会话。
+按 Profiles 文档配置 DSH `web` profile 和目标聊天会话。启动器按需拉起 GUI。
 
 ```powershell
 npm start
 ```
 
 启动器会检查微信客户端、embedding、adapter 和 memory service，然后按需启动微信 bridge、已构建的控制台及 watchdog。首次部署可先按下一节构建控制台。服务恢复和探测口径见 [架构地图](docs/architecture/CAPABILITY-MAP.md#启动与恢复)。
+
+用 `.\tools\check-status.ps1` 查看状态，`.\tools\stop-all.ps1` 暂停整栈。再次 `npm start` 会恢复整栈并保留手动停用的微信或 QQ 桥。计划任务只补 watchdog。旧实例迁移和残留处理见 [启停与恢复](docs/architecture/adr/0026-service-lifecycle.md)。
 
 启用 QQ 时先单独启动 SnowLuma。外部 `qq-bridge` 默认位于工作区的 `research/qq-bridge`，也可通过 `QQ_BRIDGE_ROOT` 指定。
 

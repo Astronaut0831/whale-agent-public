@@ -4,7 +4,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $taskName = 'WhaleBotMaintenance'
 $root = Split-Path -Parent $PSScriptRoot
-$script = Join-Path $root 'tools\start-all.ps1'
 $vbs = Join-Path $root 'tools\start-all-hidden.vbs'
 $backupDir = Join-Path $root 'data\task-backups'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -24,7 +23,7 @@ try {
   }
 } catch { }
 
-# Every 5 minutes, as the current interactive user, run the idempotent launcher.
+# Every 5 minutes, as the current interactive user, repair the watchdog when recovery is enabled.
 # /IT keeps it in the logged-on desktop session where WeChat UIA can work.
 if (-not (Test-Path -LiteralPath $vbs)) { throw ('hidden launcher missing: ' + $vbs) }
 $tr = 'wscript.exe "' + $vbs + '"'

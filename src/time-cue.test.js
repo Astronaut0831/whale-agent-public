@@ -13,3 +13,12 @@ test('timeWindowOf recognizes relative days', () => {
   assert.deepEqual(h.hours, [0, 6]);
   assert.equal(timeWindowOf('她喜欢什么', now), null);
 });
+
+test('last week is the previous Monday-to-Monday interval across year boundaries', () => {
+  for (const day of [1, 4]) {
+    const now = new Date(2026, 0, day, 12).getTime();
+    assert.deepEqual(timeWindowOf('上周', now), {
+      from: new Date(2025, 11, 22).getTime(), to: new Date(2025, 11, 29).getTime(),
+    });
+  }
+});

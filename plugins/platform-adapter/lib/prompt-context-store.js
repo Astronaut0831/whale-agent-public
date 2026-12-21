@@ -7,14 +7,14 @@ function contextFile(dir, sessionId) {
   return path.join(dir, safe + '.json');
 }
 
-export function writePromptContext(dataDir, sessionId, text, { maxChars = 12000, log = () => {} } = {}) {
+export function writePromptContext(dataDir, sessionId, text, { maxChars = 12000, recallQuery, log = () => {} } = {}) {
   try {
     if (!sessionId) return false;
     if (!fs.existsSync(path.join(dataDir, 'prompt-context-ready'))) return false;
     const dir = path.join(dataDir, 'prompt-context');
     fs.mkdirSync(dir, { recursive: true });
     const file = contextFile(dir, sessionId);
-    fs.writeFileSync(file + '.tmp', JSON.stringify({ text: String(text || '').slice(0, maxChars), at: Date.now() }), 'utf8');
+    fs.writeFileSync(file + '.tmp', JSON.stringify({ recallQuery: typeof recallQuery === 'string' ? recallQuery.slice(-1000) : undefined, text: String(text || '').slice(0, maxChars), at: Date.now() }), 'utf8');
     fs.renameSync(file + '.tmp', file);
     return true;
   } catch (e) {
@@ -27,7 +27,7 @@ export function appendPromptContext(dataDir, sessionId, text, opts = {}) {
   try {
     const file = contextFile(path.join(dataDir, 'prompt-context'), sessionId);
     const row = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return writePromptContext(dataDir, sessionId, [String(row.text || ''), String(text || '')].filter(Boolean).join('\n\n'), opts);
+    return writePromptContext(dataDir, sessionId, [String(row.text || ''), String(text || '')].filter(Boolean).join('\n\n'), { recallQuery: row.recallQuery, ...opts });
   } catch {
     return false;
   }

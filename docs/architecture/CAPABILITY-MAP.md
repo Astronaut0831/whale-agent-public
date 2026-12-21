@@ -33,21 +33,21 @@ adapter 是 `cycles.json`、`outbox.json` 和去重状态的写入者。bridge �
 
 | 组件 | 本机默认地址 | 启动或监管入口 | 探测口径 |
 |---|---|---|---|
-| DSH GUI | `:3080` | DSH web profile；watchdog 在监听消失时调用 GUI 重启器 | 端口监听、目标会话、真实执行分别验证 |
-| adapter | `:8788` | `npm start`、watchdog 或显式 adapter 重启 | `GET /healthz` |
-| 控制台 | `:3100` | launcher 与 watchdog；需要已构建的 `dist/` | `GET /api/health`，业务状态由登录后的 `GET /api/status` 提供 |
-| memory service | `:8791` | launcher 与 watchdog | 进程监听；隔离验收调用实际 API |
-| embedding service | `:8790` | launcher | 进程监听；模型能力通过调用验证 |
-| 微信 bridge | 本机进程 | launcher、watchdog、控制台启动入口，共用 `data/bridge-stop.flag` | 进程、平台连接、实际发送分别验证 |
-| QQ transport | 外部项目 | 手动启动、控制台启动，或由 watchdog 在找到 transport 入口时拉起 | 进程、OneBot 连接、实际发送分别验证 |
+| DSH GUI | 3080 | DSH web profile，由统一入口处理重载 | 监听、目标会话和实际执行分别验证 |
+| adapter | 8788 | whale-agent profile | GET /healthz |
+| 控制台 | 3100 | 需要已构建的 dist，可用 CONSOLE_PORT 改端口 | GET /api/health，登录后查看 /api/status |
+| memory service | 8791 | 既有服务，保持单 worker | 监听及 API |
+| embedding service | 8790 | run-embed.bat | 监听及模型调用 |
+| 微信 bridge | 本机进程 | 受 bridge-stop.flag 控制 | 进程、ready PID、实际收发 |
+| QQ transport | 外部项目 | 受 qq-stop.flag 控制，仅启动 transport | 进程、OneBot 连接、实际收发 |
 
-Windows 启动脚本共用 [runtime-services.ps1](../../tools/runtime-services.ps1) 的健康探测和环境变量加载。现有进程环境优先，缺项从 Windows 用户环境补齐。`WHALE_DEEPSEEK_API_KEY` 会映射为 DSH 读取的 `DEEPSEEK_API_KEY`。可用 `QQ_BRIDGE_ROOT` 给控制台和 watchdog 指定外部 QQ bridge 目录。
+启动器和控制台通过 [统一命令入口](../../tools/manage-services.ps1) 操作服务。计划任务仅补 watchdog，由 watchdog 周期恢复各项服务。整栈暂停优先于单项操作。操作表、暂停文件和旧实例过渡见 [ADR-0026](adr/0026-service-lifecycle.md)。
 
-表格列出仓库支持的入口。并行监管、旧版停止脚本、运行状态口径及兼容入口的重叠见 [运维架构审计](audits/2026-12-13-runtime-ownership-review.md)。
+[runtime-services.ps1](../../tools/runtime-services.ps1) 从 Windows 用户环境补齐缺项，将 WHALE_DEEPSEEK_API_KEY 映射到 DEEPSEEK_API_KEY。QQ_BRIDGE_ROOT 指定外部 QQ 目录。健康检查供诊断，自动恢复依据进程与监听状态。
 
 ## 变更定位
 
 - 改收发协议或投递状态时，从 [传输契约](L0-TRANSPORT.md) 和 adapter 的 bridge 路由进入。
-- 改启停、配置和健康检查时，从 `runtime-services.ps1` 及其调用者进入。部署参数见 [Profiles](../PROFILES.md)。
+- 改启停、配置和健康检查时，从 service-lifecycle.ps1 和 runtime-services.ps1 进入。部署参数见 [Profiles](../PROFILES.md)。
 - 改聊天与后台任务行为时，先检查 [会话组织](SESSION-ORGANIZATION.md) 和 [任务执行](TASK-EXECUTION.md) 的边界。
-- 旧能力地图中的调查和待办保留为 [历史快照](../../_archive/2026-12-13/docs/architecture/CAPABILITY-MAP.md)。
+- 旧能力地图的调查与待办可查 Git 提交 a5e7ca6。

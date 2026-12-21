@@ -24,3 +24,8 @@ test('missing marker is treated as a new session', () => {
   const selected = selectGroupContext(history, null, { currentMsgId: 'u4' });
   assert.equal(selected.length, 4);
 });
+
+test('a silent message in the same second after the marker remains visible', () => {
+  const rows = ['before', 'sent', 'silent', 'now'].map(msgId => ({ msgId, role: 'user', ts: 100 }));
+  assert.deepEqual(selectGroupContext(rows, { msgId: 'sent', ts: 100 }, { currentMsgId: 'now' }).map(m => m.msgId), ['silent']);
+});

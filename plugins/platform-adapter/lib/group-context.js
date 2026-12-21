@@ -13,7 +13,10 @@ export function selectGroupContext(history, marker, { seed = false, currentMsgId
   }
   // DSH already has the assistant replies; only user messages that were
   // observed but skipped by the group gate need to be replayed.
-  return selected.filter((m) => m.role === 'user' && Number(m.ts) > cutoff).slice(-max);
+  // QQ timestamps have second precision. The recorded message order disambiguates ties.
+  const index = marker.msgId ? list.findIndex(m => String(m.msgId) === String(marker.msgId)) : -1;
+  const next = index >= 0 ? list.slice(index + 1) : selected.filter(m => Number(m.ts) > cutoff);
+  return next.filter(m => m.role === 'user' && (!exclude || String(m.msgId) !== exclude)).slice(-max);
 }
 
 export function loadGroupContext(file) {

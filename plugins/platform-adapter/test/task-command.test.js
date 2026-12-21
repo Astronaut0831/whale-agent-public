@@ -23,7 +23,7 @@ test('/task list 由 adapter 处理并入 outbox', async () => {
   const server = apply({
     agents: {}, systemPrompt: { section: () => {} }, effect: () => {},
   }, {
-    host: '127.0.0.1', port: 0, token: 't',
+    host: '127.0.0.1', port: 0, token: 't', qqOwner:'12345',
     whaleConfigPath: whale,
     modeFile: path.join(dir, 'mode.json'),
     sessionsFile: path.join(dir, 'sessions.json'),
@@ -55,6 +55,19 @@ test('/task list 由 adapter 处理并入 outbox', async () => {
     const box = await (await fetch(base + '/api/bridge/outbox')).json();
     assert.equal(box.items.length, 1);
     assert.match(box.items[0].text, /没有任务/);
+    const qq=async (msg_id,chat_type,sender_id,chat_id,text)=> (await fetch(base+'/webhook/qq',{
+      method:'POST', headers:{'content-type':'application/json','x-bot-token':'t'},
+      body:JSON.stringify({msg_id,chat_type,sender_id,chat_id,text})
+    })).json();
+    assert.equal((await qq('qq1','group','12345','77777','/task check')).reason,'task_denied');
+    assert.equal((await qq('qq2','private','99999','99999','/task check')).reason,'task_denied');
+    assert.equal((await qq('qq3','private','12345','12345','/task check')).ok,true);
+    const task=JSON.parse(fs.readFileSync(path.join(dir,'tasks.json'),'utf8')).items[0];
+    assert.equal(task.platform,'qq');
+    assert.equal(task.chatId,'12345');
+    const cancel=await fetch(base+'/api/tasks/cancel',{method:'POST',headers:{'content-type':'application/json','x-bot-token':'t'},body:JSON.stringify({id:task.id})});
+    assert.equal(cancel.status,200);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'tasks.json'),'utf8')).items[0].status,'cancelled');
   } finally {
     server.close();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

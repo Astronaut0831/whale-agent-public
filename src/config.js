@@ -170,6 +170,7 @@ const DEFAULT_CONFIG = {
   storage: {
     mediaKeepDays: 7,
     mediaMaxMB: 500,
+    aiOutDir: 'D:/AI/out',
   },
 
   vision: { apiKey: '', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4v-flash', timeoutMs: 30000 },
@@ -479,8 +480,7 @@ function envKeys(env = process.env) {
 /**
  * 计算最终生效的运行参数：面板设置 > config.json > 环境变量 > 服务预设。
  */
-function resolveRuntime(cfg) {
-  const settings = loadSettings(cfg);
+function resolveRuntime(cfg, settings = loadSettings(cfg)) {
   const legacy = cfg.deepseek || {};
   const llmCfg = cfg.llm || {};
   const env = (cfg && cfg.env) || process.env;

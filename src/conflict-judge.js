@@ -5,8 +5,7 @@
 const memories = require('./memories');
 const conflictStore = require('../tools/conflict-store');
 
-const STATE_NEW = /(还没|准备|计划|打算|下周|明天|将要|待办)/;
-const STATE_DONE = /(已经|考完|做完|结束|取消|过去|完成)/;
+const { stateChange } = require('./memory-change');
 const NEG = /(不是|不喜欢|没在|没有|不打算|不想|不去)/;
 
 function numberDiff(a, b) {
@@ -19,7 +18,7 @@ function ruleSignal(oldText, newText) {
   const overlap = memories.keywordScore(oldText, newText);
   const min = Math.min(overlap, memories.keywordScore(newText, oldText));
   if (numberDiff(oldText, newText)) return { rule: 'number', confidence: 0.65 };
-  if (((STATE_NEW.test(oldText) && STATE_DONE.test(newText)) || (STATE_DONE.test(oldText) && STATE_NEW.test(newText))) && min >= 0.2) {
+  if (stateChange(oldText, newText) && min >= 0.2) {
     return { rule: 'state', confidence: 0.7 };
   }
   if (NEG.test(oldText) !== NEG.test(newText) && min >= 0.35) return { rule: 'negation', confidence: 0.65 };

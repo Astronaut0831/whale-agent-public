@@ -10,7 +10,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const BUNDLE_VERSION = 1;
+const restore = require('./memory-restore');
+const snapshot = require('./memory-snapshot');
+const { analyze } = require('./memory-consistency');
+const { createHash } = require('node:crypto');
+const { writeFileAtomic } = require('./atomic-write');
+const BUNDLE_VERSION = 1; // Portable exports keep the existing contract.
 /** 要带走的都在 data\ 下：store=聊天记忆，persona=调教台覆盖，settings=Key/称呼/群设置 */
 const FILES = [
   { key: 'store', name: 'store.json' },
@@ -30,6 +35,7 @@ const FILES = [
   { key: 'consolidateState', name: 'memory-consolidate-state.json' },
   { key: 'selfnoteState', name: 'selfnote-state.json' },
 ];
+const LOCAL_FILES = [...FILES, ...snapshot.extra];
 const KEEP = 20;
 /** 快照总量上限（MB）：记忆特别大时只留最近几份，别把盘塞满 */
 const MAX_TOTAL_MB = 200;
@@ -94,6 +100,61 @@ function collect(root, { withSecrets = false } = {}) {
   return bundle;
 }
 
+// Internal snapshots include append-only audit records. Never call this from /memory/export.
+function collectSnapshot(root) {
+  const dir = dataDir(root);
+  const before = snapshot.stamps(dir, LOCAL_FILES);
+  const bundle = collect(root);
+  for (const item of LOCAL_FILES) {
+    const file = path.join(dir, item.name);
+    if (!fs.existsSync(file)) continue;
+    if (!Object.hasOwn(bundle.files, item.key)) {
+      const raw = fs.readFileSync(file, 'utf8');
+      try { bundle.files[item.key] = item.raw ? raw : JSON.parse(raw.replace(/^\uFEFF/, '')); }
+      catch { throw new Error('无法备份 ' + item.name); }
+    }
+    if (item.raw) snapshot.parseRows(bundle.files[item.key], item.key);
+    if (item.key === 'settings') bundle.files.settings = scrubSecrets(bundle.files.settings);
+    if (bundle.files[item.key] === null) throw new Error('无法备份 ' + item.name);
+  }
+  if (snapshot.stamps(dir, LOCAL_FILES) !== before) throw new Error('备份期间源文件发生变化，请重试');
+  return { ...bundle, version: 2, manifest: snapshot.manifest(bundle.files) };
+}
+
+function consistency(files) {
+  return analyze(files, restore.facts(files.memories ?? { sessions: {} }), restore.markers(files.tombstones ?? { items: [] }));
+}
+
+function appendVerified(files, { counts, repairs }) {
+  const raw = files.claims;
+  const suffix = repairs.map(c => JSON.stringify(c)).join('\n') + '\n';
+  const updated = raw + (raw.endsWith('\n') ? '' : '\n') + suffix;
+  const after = consistency({ ...files, claims: updated });
+  if (after.counts.missingClaims !== counts.missingClaims - repairs.length || after.counts.repairable)
+    throw new Error('修复后校验失败');
+  return { updated, counts: after.counts };
+}
+
+// Mutating callers must be the memory server. Preview tokens bind a repair to
+// the exact source files, without serializing user content into an API response.
+function reviewConsistency(root, approvedDigest = '') {
+  const dir = dataDir(root);
+  const bundle = collectSnapshot(root);
+  const { counts, repairs } = consistency(bundle.files);
+  const digest = snapshot.checksum(bundle.manifest);
+  const report = { counts, digest, appended: 0 };
+  if (!approvedDigest) return report;
+  if (digest !== approvedDigest) return { ...report, conflict: true };
+  if (!repairs.length) return report;
+  if (counts.ledgerMismatch || counts.claimConflicts || counts.missingLedger)
+    return { ...report, conflict: true };
+  writeSnapshot(root, 'before-repair');
+  if (snapshot.checksum(collectSnapshot(root).manifest) !== digest) return { ...report, conflict: true };
+  const after = appendVerified(bundle.files, { counts, repairs });
+  restore.commit(dir, new Map([['memory-claims.jsonl', after.updated]]));
+  return { counts: after.counts, appended: repairs.length };
+}
+
 /** 统计一下，给页面/命令行看得懂的数字 */
 function summarize(bundle) {
   const store = bundle && bundle.files && bundle.files.store;
@@ -113,20 +174,26 @@ function summarize(bundle) {
 
 /** 写一份快照到 data\backups\，保留最近 KEEP 份 */
 function writeSnapshot(root, reason = 'manual') {
-  const bundle = collect(root, { withSecrets: true });
+  const bundle = collectSnapshot(root);
   const { sessions, messages } = summarize(bundle);
   // 空库不占位（第一次启动时 data 是干净的）
-  if (!sessions && !messages && reason !== 'manual') return null;
+  if (!sessions && !messages && !bundle.files.memories && !bundle.files.claims && !['manual', 'before-restore', 'before-repair'].includes(reason)) return null;
 
   const dir = backupDir(root);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `memory-${stampMs()}-${reason}.json`);
-  fs.writeFileSync(file, JSON.stringify(bundle, null, 2), 'utf8');
-  // 消息已经在 SQLite 里：快照时同步导出一份一致的 bot.db
-  try {
-    const usbMod = require('./usb');
-    usbMod.snapshotDb(path.join(dataDir(root), 'bot.db'), dir, path.basename(file, '.json') + '.db');
-  } catch (e) { console.error('[memory-backup] db snapshot failed:', e && e.message); }
+  // Publish the JSON last so readers never see an unfinished database pair.
+  const db = path.join(dataDir(root), 'bot.db');
+  if (fs.existsSync(db) && reason !== 'before-repair') {
+    const name = path.basename(file, '.json') + '.db';
+    const result = require('./usb').snapshotDb(db, dir, name);
+    if (!result || result.degraded) throw new Error('数据库快照不完整，未发布备份');
+    bundle.databaseDigest = createHash('sha256').update(fs.readFileSync(path.join(dir, name))).digest('hex');
+  }
+  writeFileAtomic(file, JSON.stringify(bundle, null, 2));
+
+  // Do not rotate away the selected input or its sidecar during a restore.
+  if (reason === 'before-restore' || reason === 'before-repair') return file;
 
   // 只留最近 KEEP 份，别把盘塞满
   const all = fs
@@ -194,84 +261,103 @@ function listBackups(root) {
  * 从 bundle 恢复。恢复前先把「当前的样子」另存一份，避免误操作把新记忆也弄没。
  * 返回恢复了哪些文件。
  */
-function restoreFrom(root, bundle) {
+function restoreFrom(root, bundle, { dryRun = false, sidecar } = {}) {
   if (!bundle || bundle.kind !== 'whale-girl-memory') {
     throw new Error('这个文件不是鲸鲸的记忆备份（缺少 kind=whale-girl-memory）');
   }
   const files = bundle.files || {};
   const keys = Object.keys(files);
   if (!keys.length) throw new Error('备份里没有可恢复的内容');
-  if (files.store && (typeof files.store !== 'object' || typeof files.store.sessions !== 'object')) {
+  if (files.store && (!files.store.sessions || typeof files.store.sessions !== 'object' || Array.isArray(files.store.sessions))) {
     throw new Error('备份里的 store 结构不对（没有 sessions），为了不毁掉现在的记忆，已取消恢复');
   }
   if (files.settings && typeof files.settings !== 'object') {
     throw new Error('备份里的 settings 不是对象，已取消恢复');
   }
 
-  writeSnapshot(root, 'before-restore');
-
   const dir = dataDir(root);
-  fs.mkdirSync(dir, { recursive: true });
-  const restored = [];
-  for (const item of FILES) {
-    if (!(item.key in files)) continue;
+  const local = snapshot.verify(bundle, LOCAL_FILES);
+  const writes = new Map();
+  for (const item of local ? LOCAL_FILES : FILES) {
+    if (!Object.hasOwn(files, item.key)) continue;
     let value = files[item.key];
     if (item.raw) {
-      if (typeof value !== 'string') throw new Error('备份里的 ' + item.name + ' 不是文本，已取消恢复');
-      fs.writeFileSync(path.join(dir, item.name), value, 'utf8');
-      restored.push(item.name);
+      snapshot.parseRows(value, item.key === 'episodes' ? '事件流' : item.key);
+      writes.set(item.name, value);
       continue;
     }
-    // settings 用「合并」而不是覆盖：脱敏导出里没有 Key，
-    // 直接覆盖会把用户本机的 Key 一起抹掉，恢复完就没法说话了。
+    if (!value || typeof value !== 'object') throw new Error('备份格式错误 ' + item.name);
     if (item.key === 'settings') {
-      const current = readJson(path.join(dir, item.name)) || {};
-      const merged = { ...current, ...value };
-      for (const k of SECRET_SETTING_KEYS) {
-        if (value[k] === undefined && current[k] !== undefined) merged[k] = current[k];
-      }
-      value = merged;
+      if (Array.isArray(value)) throw new Error('备份中的 settings 格式错误');
+      const file = path.join(dir, item.name);
+      const current = fs.existsSync(file) ? readJson(file) : {};
+      if (!current) throw new Error('当前 settings 无法读取');
+      value = { ...current, ...value };
     }
-    fs.writeFileSync(path.join(dir, item.name), JSON.stringify(value, null, 2), 'utf8');
-    restored.push(item.name);
+    writes.set(item.name, JSON.stringify(value, null, 2));
   }
-  return { restored, ...summarize(bundle) };
+  if (!writes.size) throw new Error('没有可识别的备份文件');
+  const plan = local ? consistency(files) : null;
+  if (plan) plan.logConflicts = snapshot.conflicts(dir, files);
+  const report = restore.inspect(dir, files, plan);
+  if (plan) report.consistency = plan.counts;
+  if (plan?.repairs.length && report.safe) {
+    // Only rebuild an empty target. A populated service must use the digest-bound repair.
+    if (report.currentFacts || plan.counts.missingLedger ||
+        fs.existsSync(path.join(dir, 'memory-claims.jsonl')) || fs.existsSync(path.join(dir, 'tombstones.json'))) {
+      report.safe = false;
+      report.risks.incompleteClaimIndex = plan.counts.missingClaims;
+    } else {
+      const after = appendVerified(files, plan);
+      writes.set('memory-claims.jsonl', after.updated);
+      report.rebuiltClaims = plan.repairs.length;
+    }
+  }
+  if (local && Boolean(bundle.databaseDigest) !== Boolean(sidecar)) throw new Error('备份数据库配对失败');
+  if (sidecar) {
+    const db = path.join(dir, 'bot.db');
+    if ([db, sidecar].some(f => ['-wal', '-shm', '-journal'].some(ext => fs.existsSync(f + ext)))) {
+      report.safe = false;
+      report.risks.databaseBusy = 1;
+    }
+    const bytes = fs.readFileSync(sidecar);
+    if (local && createHash('sha256').update(bytes).digest('hex') !== bundle.databaseDigest)
+      throw new Error('备份数据库校验失败');
+    if (bytes.subarray(0, 16).toString() !== 'SQLite format 3\0') throw new Error('备份数据库格式错误');
+    writes.set('bot.db', bytes);
+  }
+  if (dryRun) return report;
+  if (fs.existsSync(path.join(dir, '.memory-restore'))) throw new Error('存在未处理的恢复工作目录');
+  if (!report.safe) throw Object.assign(new Error('恢复预检未通过，未写入数据'), { report });
+  writeSnapshot(root, 'before-restore');
+  restore.commit(dir, writes);
+  return { restored: [...writes.keys()], ...summarize(bundle), rebuiltClaims: report.rebuiltClaims || 0,
+    ...(sidecar ? { dbRestored: true, note: '数据库已回滚，重启服务后生效' } : {}) };
 }
 
-/** 从磁盘上的备份文件恢复 */
-function restoreFromFile(root, file) {
+function restoreFromFile(root, file, { dryRun = false } = {}) {
   const bundle = readJson(file);
-  if (!bundle) throw new Error('读不了这个文件，或者不是合法 JSON：' + file);
-  const result = restoreFrom(root, bundle);
-  // 消息在 SQLite 里：同名的 .db 侧车一起回滚（需要重启服务生效）
-  try {
-    const side = String(file).replace(/\.json$/i, '.db');
-    if (fs.existsSync(side)) {
-      const dest = path.join(dataDir(root), 'bot.db');
-      const tmp = dest + '.restore';
-      fs.copyFileSync(side, tmp);
-      for (const f of [dest, dest + '-wal', dest + '-shm']) {
-        try { fs.rmSync(f, { force: true }); }
-        catch (e) { console.error('[memory-backup] db restore cleanup failed:', f, e && e.message); }
-      }
-      fs.renameSync(tmp, dest);
-      result.dbRestored = true;
-      result.note = '数据库已回滚，重启服务后生效';
-    }
-  } catch (err) {
-    result.dbError = (err && err.message) || '数据库回滚失败';
-  }
-  return result;
+  if (!bundle || !/\.json$/i.test(file)) throw new Error('无法读取 JSON 备份');
+  const side = String(file).replace(/\.json$/i, '.db');
+  return restoreFrom(root, bundle, { dryRun, sidecar: fs.existsSync(side) ? side : null });
+}
+
+function recoverInterrupted(dir) {
+  return restore.recover(dir, [...LOCAL_FILES.map(f => f.name), 'bot.db']);
 }
 
 module.exports = {
   collect,
+  collectSnapshot,
+  consistency,
+  reviewConsistency,
   summarize,
   writeSnapshot,
   exportTo,
   listBackups,
   restoreFrom,
   restoreFromFile,
+  recoverInterrupted,
   backupDir,
   FILES,
   KEEP,

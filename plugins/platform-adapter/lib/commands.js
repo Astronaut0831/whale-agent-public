@@ -48,6 +48,7 @@ export const COMMANDS = [
 
 export function commandAvailable(cmd, ctx = {}) {
   if (!cmd || cmd.removed) return false;
+  if (cmd.name==='task' && ctx.platform==='qq' && ctx.chatType!=='private') return false;
   if (cmd.surface && cmd.surface !== 'chat') return false;
   if (cmd.platforms !== 'all' && !(Array.isArray(cmd.platforms) ? cmd.platforms : [cmd.platforms]).includes(ctx.platform)) return false;
   if (cmd.chatTypes && !cmd.chatTypes.includes(ctx.chatType)) return false;

@@ -55,18 +55,15 @@ async function autoCorrect({ llm, key, text, embedUrl = '', source = '自动纠�
   const parsed = parseCorrection(raw);
   if (!parsed) return { applied: false, reason: 'no-fact' };
 
-  const r = memories.correct(key, { oldText: parsed.oldHint, newText: parsed.newFact });
-  await memories.addMany(key, [parsed.newFact], {
-    embedUrl,
-    source,
-    evidences: [{
-      quote: String(text || '').slice(0, 200),
-      msgIds: msgId ? [String(msgId)] : [],
-      confidence: parsed.confidence,
-      about: 'user',
-    }],
+  const result = await memories.replaceFact(key, {
+    oldText: parsed.oldHint, newText: parsed.newFact, requireTarget: Boolean(parsed.oldHint),
+    embedUrl, source, evidence: {
+      quote: String(text || '').slice(0, 200), msgIds: msgId ? [String(msgId)] : [],
+      confidence: parsed.confidence, about: 'user',
+    },
   });
-  return { applied: true, superseded: r.superseded, newFact: parsed.newFact, confidence: parsed.confidence };
+  if (!result.applied) return result;
+  return { ...result, newFact: parsed.newFact, confidence: parsed.confidence };
 }
 
 module.exports = { looksLikeCorrection, parseCorrection, autoCorrect };

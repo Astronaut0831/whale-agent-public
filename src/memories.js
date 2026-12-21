@@ -19,7 +19,9 @@ function shadowWarn(where, e) {
 }
 const embed = require('./embed');
 const entityMap = require('./entity-map');
-const correctionFeedback = require('./correction-feedback');
+const { stateChange } = require('./memory-change');
+const memoryWrite = require('./memory-write');
+const correctionWrite = require('./memory-correction');
 const tombstones = require('./tombstones');
 const ledger = require('./fact-ledger');
 const contractWriter = require('./contract-writer');
@@ -29,7 +31,6 @@ let SHADOW_FILE = path.join(__dirname, '..', 'data', 'memory-shadow.jsonl');
 let RETRIEVAL_SHADOW_FILE = path.join(__dirname, '..', 'data', 'retrieval-shadow.jsonl');
 
 const DEDUPE_COS = 0.82;
-const MAX_PER_SESSION = 600;
 const DAY = 24 * 3600 * 1000;
 
 // 向量压成 base64 Float32（JSON 数字太占地方：单条 512 维约 10KB → 2.7KB）
@@ -242,20 +243,34 @@ function sourceFactorOf(item) {
 function timeWindowOf(query, now) {
   const q = String(query || '');
   const d = new Date(Number(now) || Date.now());
-  const start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const day = 86400000;
-  if (/前天/.test(q)) return { from: start - 2 * day, to: start - day };
-  if (/昨天|昨日/.test(q)) return { from: start - day, to: start };
-  if (/今天|今日/.test(q)) return { from: start, to: start + day };
-  if (/上周/.test(q)) return { from: start - 7 * day, to: start };
-  if (/最近|这几天/.test(q)) return { from: start - 3 * day, to: start + day };
+  const midnight = offset => new Date(d.getFullYear(), d.getMonth(), d.getDate() + offset).getTime();
+  const window = (a, b) => ({ from: midnight(a), to: midnight(b) });
+  const dates = [...q.matchAll(/(?<!\d)(\d{4})(?:-(\d{1,2})-(\d{1,2})|年(\d{1,2})月(\d{1,2})日)(?!\d)/g)];
+  if (dates.length > 1) return null;
+  if (dates.length) {
+    const [, y, m, day, monthZh, dayZh] = dates[0];
+    const year = Number(y);
+    const month = Number(m ?? monthZh);
+    const date = Number(day ?? dayZh);
+    const start = new Date(year, month - 1, date);
+    if (start.getFullYear() !== year || start.getMonth() !== month - 1 || start.getDate() !== date) return null;
+    return { from: start.getTime(), to: new Date(year, month - 1, date + 1).getTime() };
+  }
+  if (/前天/.test(q)) return window(-2, -1);
+  if (/昨天|昨日/.test(q)) return window(-1, 0);
+  if (/今天|今日/.test(q)) return window(0, 1);
+  if (/上周|上星期/.test(q)) {
+    const monday = -((d.getDay() + 6) % 7);
+    return window(monday - 7, monday);
+  }
+  if (/最近|这几天/.test(q)) return window(-3, 1);
   if (/熬夜|凌晨|半夜|没睡|几点睡/.test(q)) return { hours: [0, 6] };
   return null;
 }
 
 function timeMatchOf(item, now, win) {
   if (!win) return 0;
-  const ts = Number((item && (item.ts || item.createdAt || (item.episode && item.episode.at))) || 0);
+  const ts = Number(item?.validFrom || item?.episode?.at || item?.ts || item?.createdAt || 0);
   if (!ts) return 0;
   if (win.hours) {
     const h = new Date(ts).getHours();
@@ -369,33 +384,54 @@ function updateTextById(key, id, text) {
   return it;
 }
 
-function correct(key, { oldText = '', newText = '' } = {}) {
-  const data = load();
-  const sess = data.sessions[key];
-  if (!sess || !Array.isArray(sess.items)) return { superseded: 0 };
-  const hint = String(oldText || '').trim();
-  const nt = String(newText || '').trim();
-  if (!nt) return { superseded: 0 };
-  let n = 0;
-  let former = null;
-  const supersededTexts = [];
-  for (const it of sess.items) {
-    if ((it.state || 'active') !== 'active') continue;
-    const t = String(it.text || '');
-    const hit = hint && (t.includes(hint) || keywordScore(t, hint) >= 0.5 || keywordScore(hint, t) >= 0.5);
-    if (!hit) continue;
-    if (!former) former = it;
-    tombstones.add(t, { scope: key, by: 'master' });
-    supersededTexts.push(t);
-    ledger.transition(it, { state: 'superseded', scope: key, reason: 'correction', op: 'correct', newText: nt });
-    it.correctedBy = nt.slice(0, 60);
-    n += 1;
-  }
-  if (n) {
-    data.updatedAt = Date.now();
-    save(data);
-  }
-  return { superseded: n, former, supersededTexts };
+function correctionTargets(session, hint) {
+  if (!hint) return [];
+  const rows = (session?.items || []).filter(it => (it.state || 'active') === 'active' && !it.redactedText && !it.purgedAt);
+  const exact = rows.filter(it => it.text === hint);
+  if (exact.length) return exact;
+  return rows.filter(it => it.text.includes(hint));
+}
+
+function retireCorrection(key, former, newText, replacementId, ledgerRows) {
+  if (!ledger.transition(former, { state: 'superseded', scope: key, reason: 'correction',
+    op: 'correct', newText, invalidatedBy: replacementId }, ledgerRows)) throw new Error('correction ledger unavailable');
+  former.correctedBy = newText.slice(0, 60);
+}
+
+// Retraction without a replacement (e.g. a meta correction).
+function correct(key, { oldText = '', newText = '', episodeId, candidateId, allowFeedbackOnly = false } = {}) {
+  const dir = path.dirname(FILE);
+  const data = memoryWrite.readFacts(dir);
+  const hint = oldText.trim();
+  const targets = correctionTargets(data.sessions[key], hint);
+  if (!newText.trim() || targets.length > 1 || (!targets.length && !allowFeedbackOnly))
+    return { superseded: 0, applied: false };
+  const [former] = targets;
+  const ledgerRows = [];
+  if (former) retireCorrection(key, former, newText, '', ledgerRows);
+  data.updatedAt = Date.now();
+  correctionWrite.commit(dir, { scope: key, data, ledgerRows, former, hint, text: newText, episodeId, candidateId });
+  return { applied: true, superseded: targets.length, former, supersededTexts: targets.map(t => t.text) };
+}
+
+async function replaceFact(key, { oldText = '', newText = '', requireTarget = false, embedUrl,
+  source = 'agent-correct', evidence = {}, candidateId } = {}) {
+  const hint = oldText.trim();
+  const targets = correctionTargets(memoryWrite.readFacts(path.dirname(FILE)).sessions[key], hint);
+  if (targets.length > 1) return { applied: false, reason: 'ambiguous old fact' };
+  const [former] = targets;
+  if (requireTarget && !former) return { applied: false, reason: 'old fact not found' };
+  if (former && normText(former.text) === normText(newText)) return { applied: false, reason: 'unchanged fact' };
+  const subjectId = former?.subjectId || '';
+  const audience = former?.audience || 'scope';
+  const correction = { former, hint, ledgerRows: [], episodeId: evidence.episodeId, candidateId };
+  const result = await addMany(key, [newText], {
+    embedUrl, source, importances: [Number(former?.importance) || 0.7], subjects: [subjectId], audiences: [audience],
+    evidences: [{ ...evidence, about: evidence.about || former?.about || 'user' }], correction,
+  });
+  if (!result.added && !result.merged) return { applied: false, reason: 'replacement blocked or target changed' };
+  return { applied: true, superseded: former ? 1 : 0, subjectId, audience, oldText: hint,
+    previousId: former?.id, replacementId: correction.replacementId };
 }
 
 const REVIEW_INTERVALS = [DAY, 3 * DAY, 7 * DAY, 30 * DAY];
@@ -440,7 +476,7 @@ function markReviewed(id, { now = Date.now(), extraDays = 7 } = {}) {
   let hit = null;
   for (const s of Object.values(data.sessions || {})) {
     const it = (s.items || []).find((x) => x.id === id);
-    if (it) { it.lastReviewedAt = now; it.nextReviewAt = now + extraDays * DAY; hit = it; break; }
+    if (it && (it.state || 'active') === 'active' && !it.purgedAt && !it.redactedText) { it.lastReviewedAt = now; it.nextReviewAt = now + extraDays * DAY; hit = it; break; }
   }
   if (hit) { data.updatedAt = now; save(data); }
   return hit;
@@ -583,6 +619,25 @@ function mergeLog(key, line) {
   } catch { /* 日志失败不影响主流程 */ }
 }
 
+// A text match alone cannot transfer attribution, evidence or visibility.
+function mergeBlock(a, b) {
+  if ((a.origin?.session || '') !== (b.origin?.session || '')) return 'origin';
+  if ((a.audience || 'scope') !== (b.audience || 'scope')) return 'audience';
+  if ((a.sensitivity || 'normal') !== (b.sensitivity || 'normal')) return 'sensitivity';
+  if ((a.subjectId || '') !== (b.subjectId || '') || (a.about || 'other') !== (b.about || 'other')) return 'subject';
+  if ((a.speaker || '') !== (b.speaker || '') ||
+      (a.origin?.speakerName || a.provenance?.speaker || '') !== (b.origin?.speakerName || b.provenance?.speaker || '')) return 'speaker';
+  if ((a.modality || 'asserted') !== (b.modality || 'asserted')) return 'modality';
+  if (a.polarity && b.polarity && a.polarity !== b.polarity) return 'polarity';
+  if (JSON.stringify(a.conditions || []) !== JSON.stringify(b.conditions || [])) return 'conditions';
+  if (a.text !== b.text) {
+    if (negCount(a.text) !== negCount(b.text)) return 'negation';
+    if (numsOf(a.text) !== numsOf(b.text)) return 'number';
+    if (stateChange(a.text, b.text)) return 'state';
+  }
+  return '';
+}
+
 /** 两条能否合并：否定词/数字不一致一律拒绝；包含关系必须是严格子串 */
 function mergeVerdict(a, b, threshold) {
   if (Math.abs(negCount(a) - negCount(b)) > 0) return { ok: false, why: 'negation' };
@@ -598,30 +653,51 @@ function mergeVerdict(a, b, threshold) {
   return { ok: false, why: 'weak', ab, ba };
 }
 
-async function addMany(key, texts, { embedUrl, source = 'digest', importances = null, provenances = null, provenance = null, evidences = null, affects = null, contexts = null, subjects = null, audiences = null, polarities = null, modalities = null, speakers = null, sensitivities = null, eventAt = 0 } = {}) {
+async function addMany(key, texts, { embedUrl, source = 'digest', importances = null, provenances = null, provenance = null, evidences = null, affects = null, contexts = null, subjects = null, audiences = null, polarities = null, modalities = null, speakers = null, sensitivities = null, eventAt = 0, correction = null } = {}) {
   if (Array.isArray(subjects)) subjects = subjects.map((x) => entityMap.normalizeWrite({ subjectId: x }).subjectId);
-  let list = (texts || []).map((t) => String(t || '').trim()).filter((t) => t.length >= 4).slice(0, 20);
-  // 墓碑：用户说过不想记的，不许再写回来
-  list = tombstones.filter(list, key);
-  list = list.filter((text) => !correctionFeedback.suppressed(text, key, path.dirname(FILE)));
-  if (!list.length) return { added: 0, merged: 0, superseded: 0 };
-  const data = load();
+  // Preserve source indexes when empty or suppressed inputs are removed.
+  const dir = path.dirname(FILE);
+  let allowed = memoryWrite.admission(dir, key);
+  const rows = (texts || []).map((t, index) => ({ text: String(t || '').trim(), index }))
+    .filter(({ text }) => text.length >= 4).slice(0, source === 'fact-pass' ? undefined : 20).filter(({ text }) => allowed(text));
+  if (!rows.length) return { added: 0, merged: 0, superseded: 0 };
+  const vecs = await embed.embedTexts(rows.map(({ text }) => text), { url: embedUrl, timeoutMs: 2000 });
+  // No stale read/modify/write across the embedding await. A correction or
+  // deletion may have arrived while the vectors were being computed.
+  if (path.dirname(FILE) !== dir) throw new Error('memory directory changed');
+  allowed = memoryWrite.admission(dir, key);
+  const data = memoryWrite.readFacts(dir);
+  const diagnostics = [];
+  const recordShadow = (...args) => diagnostics.push(args);
+  const ledgerRows = correction?.ledgerRows || [];
+  const additions = [];
   const sess = data.sessions[key] || { items: [] };
   sess.items = sess.items || [];
   ensureSchema(sess, key);
-  const vecs = await embed.embedTexts(list, { url: embedUrl, timeoutMs: 2000 });
+  // Re-resolve after embedding. Reject a concurrent edit, deletion or new ambiguity.
+  let target;
+  if (correction) {
+    const candidates = correctionTargets(sess, correction.hint);
+    const before = correction.former;
+    target = candidates[0];
+    if (candidates.length !== (before ? 1 : 0) || target?.id !== before?.id || target?.text !== before?.text
+      || target?.subjectId !== before?.subjectId || target?.audience !== before?.audience)
+      return { added: 0, merged: 0, superseded: 0 };
+  }
   let added = 0;
   let merged = 0;
   let superseded = 0;
-  list.forEach((text, i) => {
-    const vec = vecs && vecs[i];
+  rows.forEach(({ text, index: i }, position) => {
+    if (!allowed(text) || sess.items.some(it => it.state === 'superseded' && it.reason === 'correction'
+      && normText(it.text) === normText(text))) return;
+    const vec = vecs && vecs[position];
     const rawImp = Array.isArray(importances) ? Number(importances[i]) : NaN;
     const baseImp = Number.isFinite(rawImp) ? Math.max(0, Math.min(1, rawImp)) : 0.5;
     const prov = (Array.isArray(provenances) ? provenances[i] : null) || provenance
       || { from: '', to: '', count: 0, kind: source, confidence: source === 'manual' ? 1 : 0.7, speaker: '' };
     const ev = (Array.isArray(evidences) ? evidences[i] : null) || {};
     const about = String(ev.about || prov.about || 'other');
-    const episode = { session: key, chatType: String(key).split(':')[1] === 'g' ? 'group' : 'private', at: Number(eventAt) || Date.now() };
+    const episode = { session: key, chatType: String(key).split(':')[1] === 'g' ? 'group' : 'private', at: Number(ev.eventAt) || Number(eventAt) || Date.now() };
     const quote = String(ev.quote || prov.quote || '').slice(0, 240);
     const quoteSpan = ev.quoteSpan || null;
     const msgIds = Array.isArray(ev.msgIds) ? ev.msgIds.map(String).filter(Boolean).slice(0, 8)
@@ -649,7 +725,23 @@ async function addMany(key, texts, { embedUrl, source = 'digest', importances = 
     let near = -1;
     let maxCos = 0;
     // P1 模式分离：只有规范化后完全相同才合并；相似但不同先并存。
-    const exact = sess.items.find((it) => (it.state || 'active') === 'active' && normText(it.text) === normText(text));
+    const incoming = { text, audience, sensitivity, subjectId, about, speaker, modality, polarity,
+      origin: { session: key, speakerName: prov.speaker } };
+    const normalized = normText(text);
+    const sameText = sess.items.filter(it => (it.state || 'active') === 'active' && normText(it.text) === normalized);
+    const exact = sameText.find(it => !mergeBlock(it, incoming) &&
+      (source !== 'fact-pass' || !episodeId || it.episodeId === episodeId));
+    // Reuse a verified row without replacing its original evidence, timestamps
+    // or text behind an already published Claim.
+    if (correction && exact) {
+      if (exact.corrects || exact.text !== text || exact.redactedText || exact.purgedAt || exact.validTo) return;
+      if (contractWriter.enabled() && !exact.quote) return;
+      correction.replacementId = exact.id;
+      merged++;
+      return;
+    }
+    // Do not create a less restricted copy or silently relabel a correction target.
+    if (!exact && sameText.some(it => correction || ['origin', 'audience', 'sensitivity'].includes(mergeBlock(it, incoming)))) return;
     if (exact) {
       near = sess.items.indexOf(exact);
       maxCos = 1;
@@ -661,8 +753,8 @@ async function addMany(key, texts, { embedUrl, source = 'digest', importances = 
         if (!iv) return;
         const cos = embed.cosine(vec, iv);
         if (cos > maxCos) maxCos = cos;
-        if (cos > DEDUPE_COS) {
-          shadow('would_merge', {
+        if (!correction && cos > DEDUPE_COS) {
+          recordShadow('would_merge', {
             scope: key, oldText: it.text, newText: text, cosine: cos,
             source, action: 'blocked-pattern-separation',
           });
@@ -674,7 +766,7 @@ async function addMany(key, texts, { embedUrl, source = 'digest', importances = 
     const salience = encodeSalience({ model: baseImp, affect, novelty, structural });
     const imp = salience.score;
     if (near >= 0) {
-      shadow('would_merge', {
+      if (!correction) recordShadow('would_merge', {
         scope: key, oldText: sess.items[near].text, newText: text,
         cosine: maxCos, source, action: 'overwrite-text',
       });
@@ -692,24 +784,23 @@ async function addMany(key, texts, { embedUrl, source = 'digest', importances = 
         about: about || sess.items[near].about || 'other',
         episode: sess.items[near].episode || episode,
         quote: quote || sess.items[near].quote || '',
+        ...(quote ? { episode, episodeId, quoteVerified, sourceStatus, evidenceSide: ev.evidenceSide || '', quoteSpan, msgIds } : {}),
         affect: affect || sess.items[near].affect || null,
         context: context || sess.items[near].context || null,
-        quoteSpan: quoteSpan || sess.items[near].quoteSpan || null,
-        msgIds: msgIds.length ? msgIds : (sess.items[near].msgIds || []),
         confidence,
         provenance: { ...prov, mergedTimes: Number((sess.items[near].provenance || {}).mergedTimes || 0) + 1 },
         subjectId: subjectId || sess.items[near].subjectId || '',
         audience: audience === 'scope' ? (sess.items[near].audience || 'scope') : audience,
       };
       merged += 1;
-      ledger.append({ op: 'merge', scope: key, factId: sess.items[near].id, text, reason: 'exact-duplicate' });
+      if (!ledger.append({ op: 'merge', scope: key, factId: sess.items[near].id, text, reason: 'exact-duplicate' }, ledgerRows)) throw new Error('merge ledger unavailable');
       return;
     }
 
     sess.items.forEach((it) => {
       if ((it.state || 'active') !== 'active') return;
-      if (shouldSupersede(text, it.text)) {
-        shadow('would_supersede', {
+      if (!correction && shouldSupersede(text, it.text)) {
+        recordShadow('would_supersede', {
           scope: key, oldText: it.text, newText: text,
           cosine: maxCos, source, action: 'blocked-pattern-separation',
         });
@@ -726,6 +817,7 @@ async function addMany(key, texts, { embedUrl, source = 'digest', importances = 
       embedStatus: vec ? 'done' : 'pending', embedDim: vec ? vec.length : 0, embeddedAt: vec ? Date.now() : 0,
       importance: imp, salience, useCount: 0, lastUsedAt: 0,
       about, quote, quoteSpan, msgIds, confidence, episode, episodeId, sourceStatus, quoteVerified, affect, context,
+      evidenceSide: ev.evidenceSide || '',
       extractorVersion: 'memories-v1',
       state: 'active', provenance: prov, createdAt: Date.now(),
       validFrom: Number(episode.at) || Date.now(), validTo: 0, recordedAt: Date.now(), supersededAt: 0, invalidatedBy: '',
@@ -733,30 +825,32 @@ async function addMany(key, texts, { embedUrl, source = 'digest', importances = 
       privacy: String(key).split(':')[1] === 'g' ? 'group' : 'private',
     };
     // Event-first：ledger 写成功才 materialize。
-    const row = ledger.append({ op: 'add', scope: key, factId: id, text, source });
-    if (row) {
-      sess.items.push(newItem);
-      try { contractWriter.recordFact({ scope: key, item: newItem }); } catch (e) { shadowWarn('contract', e); }
-      added += 1;
-    }
+    const row = ledger.append({ op: 'add', scope: key, factId: id, text, source }, ledgerRows);
+    if (!row) throw new Error('add ledger unavailable');
+    sess.items.push(newItem);
+    if (correction) correction.replacementId = id;
+    else additions.push(newItem);
+    added += 1;
   });
-  if (sess.items.length > MAX_PER_SESSION) {
-    // 超量时优先丢非 active 的旧条目
-    const dead = sess.items.filter((x) => x.state !== 'active');
-    const overflow = sess.items.length - MAX_PER_SESSION;
-    if (dead.length >= overflow) {
-      const drop = new Set(dead.slice(0, overflow));
-      sess.items = sess.items.filter((x) => !drop.has(x));
-    } else {
-      // 高显著性优先保留：按 importance 取前 N，再维持原顺序
-      const ranked = [...sess.items].sort((a, b) => (Number(b.importance) || 0) - (Number(a.importance) || 0));
-      const keep = new Set(ranked.slice(0, MAX_PER_SESSION));
-      sess.items = sess.items.filter((x) => keep.has(x));
-    }
-  }
+  // Retention belongs to explicit maintenance. Evicting rows here loses
+  // deletion windows, historical intervals and the link to existing Claims.
   data.sessions[key] = sess;
   data.updatedAt = Date.now();
-  save(data);
+  if (correction) {
+    if (!added && !merged) return { added, merged, superseded };
+    const replacement = sess.items.find(it => it.id === correction.replacementId);
+    if (target) {
+      retireCorrection(key, target, replacement.text, replacement.id, correction.ledgerRows);
+      replacement.corrects = target.id;
+      if (added) replacement.validFrom = target.validTo;
+      superseded++;
+    }
+    correctionWrite.commit(path.dirname(FILE), {
+      scope: key, data, ledgerRows: correction.ledgerRows, former: target, replacement, added,
+      hint: correction.hint, text: replacement.text, episodeId: correction.episodeId, candidateId: correction.candidateId,
+    });
+  } else if (ledgerRows.length) memoryWrite.commit(dir, { scope: key, data, ledgerRows, additions });
+  for (const args of diagnostics) shadow(...args);
   return { added, merged, superseded };
 }
 
@@ -779,29 +873,43 @@ async function backfillEmbeddings({ embedUrl, batchSize = 32, limit = 0, scope =
   for (let i = 0; i < list.length; i += Math.max(1, batchSize)) {
     const batch = list.slice(i, i + Math.max(1, batchSize));
     const vecs = await run(batch.map((x) => String(x.it.text || '')), { url: embedUrl, timeoutMs: 5000 });
+    // A batch can finish after an edit or deletion. Patch only the same
+    // still-active revision, never write the pre-await snapshot back.
+    const current = load();
+    let dirty = false;
     batch.forEach((x, j) => {
+      const items = current.sessions[x.key]?.items || [];
+      const item = items.find((it) => it.id === x.it.id && it.text === x.it.text);
+      if (!item || (item.state || 'active') !== 'active' || (typeof item.vector === 'string' && item.vector.startsWith(B64))) {
+        result.skipped = (result.skipped || 0) + 1;
+        return;
+      }
+      dirty = true;
       const v = vecs && vecs[j];
-      if (!v || !v.length) { result.failed += 1; x.it.embedStatus = 'pending'; return; }
-      x.it.vector = packVec(v);
-      x.it.embedStatus = 'done';
-      x.it.embedDim = v.length;
-      x.it.embeddedAt = Date.now();
+      if (!v || !v.length) { result.failed += 1; item.embedStatus = 'pending'; return; }
+      item.vector = packVec(v);
+      item.embedStatus = 'done';
+      item.embedDim = v.length;
+      item.embeddedAt = Date.now();
       result.done += 1;
     });
+    if (dirty) { current.updatedAt = Date.now(); save(current); }
   }
-  data.updatedAt = Date.now();
-  save(data);
   return result;
 }
 
-/** 混合打分检索：只取 active */
+/** Historical validity uses a half-open interval. Deletion overrides history. */
 function validAt(item, at) {
-  const from = Number(item && item.validFrom) || 0;
-  const to = Number(item && item.validTo) || 0;
+  if (!item || item.state === 'deleted' || item.redactedText || item.purgedAt) return false;
+  const from = Number(item.validFrom ?? item.ts) || 0;
+  const to = Number(item.validTo ?? (item.state === 'active' ? 0 : item.stateAt)) || 0;
+  if ((item.state || 'active') !== 'active' && !to) return false;
   return (!from || from <= at) && (!to || to > at);
 }
 
 async function search(key, text, { topK = 4, embedUrl, minScore = 0.35, context = null, mode = 'hybrid', ignoreSource = false, ignorePenalty = false, relaxLegacy = false, relaxKw = 0.65, asOf = 0, cutoffFactor = 0.78, lexicalWeight = 0.10, timeCue = false } = {}) {
+  const vecs = await embed.embedTexts([String(text || '')], { url: embedUrl, timeoutMs: 1500 });
+  const qv = vecs && vecs[0];
   const data = load();
   const sess = data.sessions[key];
   if (!sess || !sess.items.length) return [];
@@ -810,8 +918,6 @@ async function search(key, text, { topK = 4, embedUrl, minScore = 0.35, context 
     ? sess.items.filter((x) => validAt(x, at))
     : sess.items.filter((x) => (x.state || 'active') === 'active');
   if (!alive.length) return [];
-  const vecs = await embed.embedTexts([String(text || '')], { url: embedUrl, timeoutMs: 1500 });
-  const qv = vecs && vecs[0];
   const now = at || Date.now();
   const timeWindow = timeCue ? timeWindowOf(text, now) : null;
   const scored = alive.map((x) => scoreItem({ ...x, _session: key }, { query: text, key, qv, now, context, mode, ignoreSource, ignorePenalty, relaxLegacy, relaxKw, lexicalWeight, timeWindow }))
@@ -831,7 +937,7 @@ async function search(key, text, { topK = 4, embedUrl, minScore = 0.35, context 
     if (!at) { bumpPenalty(data, x, -0.05); touchUsed(data, x); dirty = true; }
   }
   if (dirty) save(data);
-  logRetrievalShadow(key, text, hit, shadowMmr(scored, topK));
+  if (!at) logRetrievalShadow(key, text, hit, shadowMmr(scored, topK));
   return hit;
 }
 
@@ -850,11 +956,11 @@ async function blockFor(key, text, { topK = 4, embedUrl } = {}) {
 
 // ---- 管理接口 ----
 
-function listFacts(key, { includeAll = false } = {}) {
+function listFacts(key, { includeAll = false, readOnly = false } = {}) {
   const data = load();
   const sess = data.sessions[key];
   if (!sess || !Array.isArray(sess.items)) return [];
-  if (ensureSchema(sess, key)) save(data);
+  if (!readOnly && ensureSchema(sess, key)) save(data);
   return sess.items
     .map((it, i) => ({ index: i, ...it }))
     .filter((it) => includeAll || it.state === 'active');
@@ -903,80 +1009,70 @@ function scrubItem(item) {
   item.purgeAt = 0;
 }
 
-/** 软删除：保留可审计记录，同时写 tombstone 防止 fact pass 复活 */
-function removeAt(key, ref, { by = 'member', hard = false } = {}) {
-  const data = load();
-  const sess = data.sessions[key];
-  if (!sess || !Array.isArray(sess.items)) return null;
-  const hit = findByRef(sess, ref);
-  if (!hit) return null;
-  const text = hit.item.text;
-  ledger.transition(hit.item, { state: 'deleted', scope: key, reason: hard ? 'hard-delete' : 'user', op: hard ? 'hard-delete' : 'delete' });
-  tombstones.add(text, { scope: key, by });
-  if (hard) {
-    scrubItem(hit.item);
-  } else {
-    hit.item.deletedAt = Date.now();
-    hit.item.purgeAt = hit.item.deletedAt + DELETE_WINDOW_MS;
+function deleteFact(data, key, item, { by = 'member', hard = false } = {}) {
+  if (!item || item.redactedText || item.purgedAt) return null;
+  const removal = item.text;
+  const ledgerRows = [];
+  if (!ledger.transition(item, { state: 'deleted', scope: key, reason: hard ? 'hard-delete' : 'user',
+    op: hard ? 'hard-delete' : 'delete' }, ledgerRows)) throw new Error('delete ledger unavailable');
+  if (hard) scrubItem(item);
+  else {
+    item.deletedAt = Date.now();
+    item.purgeAt = item.deletedAt + DELETE_WINDOW_MS;
   }
   data.updatedAt = Date.now();
-  save(data);
-  return hit.item;
+  memoryWrite.commit(path.dirname(FILE), { scope: key, data, ledgerRows, removal, by });
+  return item;
 }
 
-function removeByText(key, needle, { by = 'member', hard = false } = {}) {
+function removeAt(key, ref, options) {
+  const data = memoryWrite.readFacts(path.dirname(FILE));
+  const sess = data.sessions[key];
+  if (!sess?.items) return null;
+  return deleteFact(data, key, findByRef(sess, ref)?.item, options);
+}
+
+function removeByText(key, needle, options) {
   const n = String(needle || '').trim();
   if (!n) return null;
-  const data = load();
-  const sess = data.sessions[key];
-  if (!sess || !Array.isArray(sess.items)) return null;
-  const it = sess.items.find((x) => x.state === 'active' && String(x.text || '').includes(n));
-  if (!it) return null;
-  const text = it.text;
-  ledger.transition(it, { state: 'deleted', scope: key, reason: hard ? 'hard-delete' : 'user', op: hard ? 'hard-delete' : 'delete' });
-  tombstones.add(text, { scope: key, by });
-  if (hard) {
-    scrubItem(it);
-  } else {
-    it.deletedAt = Date.now();
-    it.purgeAt = it.deletedAt + DELETE_WINDOW_MS;
-  }
-  data.updatedAt = Date.now();
-  save(data);
-  return it;
+  const data = memoryWrite.readFacts(path.dirname(FILE));
+  const item = data.sessions[key]?.items.find(x => x.state === 'active' && String(x.text || '').includes(n));
+  return deleteFact(data, key, item, options);
 }
 
 /** 7 天窗口到期后硬删正文/vector；ledger 只留 hash。 */
 function purgeExpiredDeletes({ now = Date.now() } = {}) {
-  const data = load();
+  const data = memoryWrite.readFacts(path.dirname(FILE));
+  const ledgerRows = [];
   let n = 0;
   for (const [key, sess] of Object.entries(data.sessions || {})) {
     for (const it of sess.items || []) {
       if ((it.state || 'active') !== 'deleted' || it.redactedText) continue;
       if (!it.purgeAt || Number(it.purgeAt) > now) continue;
-      ledger.transition(it, { state: 'deleted', scope: key, reason: 'retention-expired', op: 'purge' });
+      if (!ledger.transition(it, { state: 'deleted', scope: key, reason: 'retention-expired', op: 'purge' }, ledgerRows)) throw new Error('purge ledger unavailable');
       scrubItem(it);
       n += 1;
     }
   }
-  if (n) { data.updatedAt = Date.now(); save(data); }
+  if (n) { data.updatedAt = Date.now(); memoryWrite.commit(path.dirname(FILE), { data, ledgerRows }); }
   return n;
 }
 
 /** 恢复被删/被取代的条目 */
 function restore(key, ref) {
-  const data = load();
+  const data = memoryWrite.readFacts(path.dirname(FILE));
+  const ledgerRows = [];
   const sess = data.sessions[key];
   if (!sess || !Array.isArray(sess.items)) return null;
   const hit = findByRef(sess, ref);
   if (!hit) return null;
   if (hit.item.redactedText) return null;
-  ledger.transition(hit.item, { state: 'active', scope: key, reason: 'restore', op: 'restore' });
+  if (!ledger.transition(hit.item, { state: 'active', scope: key, reason: 'restore', op: 'restore' }, ledgerRows)) throw new Error('restore ledger unavailable');
   hit.item.deletedAt = 0;
   hit.item.purgeAt = 0;
   delete hit.item.linkedTo;
   data.updatedAt = Date.now();
-  save(data);
+  memoryWrite.commit(path.dirname(FILE), { scope: key, data, ledgerRows, restored: hit.item });
   return hit.item;
 }
 
@@ -1021,7 +1117,8 @@ function pruneSuperseded(key, keep = 50, maxAgeDays = 30) {
   const sess = data.sessions[key];
   if (!sess || !Array.isArray(sess.items)) return 0;
   const now = Date.now();
-  const dead = sess.items.filter((x) => x.state && x.state !== 'active');
+  const dead = sess.items.filter((x) => x.state && x.state !== 'active'
+    && !(x.state === 'deleted' && Number(x.purgeAt) > now));
   const tooOld = dead.filter((x) => now - Number(x.stateAt || x.ts || 0) > maxAgeDays * DAY);
   const remaining = dead.filter((x) => !tooOld.includes(x));
   const overflow = remaining.length > keep ? remaining.slice(0, remaining.length - keep) : [];
@@ -1049,6 +1146,7 @@ function dedupeSession(key, { threshold = 0.8 } = {}) {
       const a = String(items[i].text || '');
       const b = String(items[j].text || '');
       if (!a || !b) continue;
+      if (mergeBlock(items[i], items[j])) continue;
       const v = mergeVerdict(a, b, threshold);
       if (!v.ok) {
         if (v.why !== 'weak' && Math.min(v.ab, v.ba) >= 0.55) {
@@ -1061,10 +1159,11 @@ function dedupeSession(key, { threshold = 0.8 } = {}) {
       const olderIdx = keepJ ? i : j;
       const newerIdx = keepJ ? j : i;
       if (items[olderIdx].state === 'active') {
-        ledger.transition(items[olderIdx], { state: 'merged', scope: key, reason: 'dedupe:' + v.why, op: 'dedupe', invalidatedBy: items[newerIdx].id });
+        if (!ledger.transition(items[olderIdx], { state: 'merged', scope: key, reason: 'dedupe:' + v.why, op: 'dedupe', invalidatedBy: items[newerIdx].id })) continue;
         items[olderIdx].linkedTo = items[newerIdx].id;
         marked += 1;
         mergeLog(key, '合并(' + v.why + ')：' + items[olderIdx].text.slice(0, 40) + ' → ' + items[newerIdx].text.slice(0, 40));
+        if (olderIdx === i) break;
       }
     }
   }
@@ -1172,10 +1271,32 @@ function rebindIdentity({ keys = [], target = 'owner' } = {}) {
   return n;
 }
 
+// Pure ranking shared with offline replay. Callers must filter visibility first.
+function rankAudiencePool(pool, { text, key, qv, now, context, topK }) {
+  if (!pool.length) return { scored: [], hit: [], duplicates: [] };
+  const scored = pool.map((x) => scoreItem(x, { query: text, key, qv, now, context }))
+    .sort((a, b) => b.score - a.score);
+  const best = scored[0].score;
+  const cutoff = Math.max(qv ? 0.35 : 0.15, best * 0.78);
+  const hit = [];
+  const duplicates = [];
+  for (const x of scored) {
+    if (x.score < cutoff || hit.length >= topK) break;
+    if (hit.some((p) => nearDuplicate(p.text, x.text))) {
+      duplicates.push(x);
+      continue;
+    }
+    hit.push(x);
+  }
+  return { scored, hit, duplicates };
+}
+
 /** 跨会话检索：同一主体，但按观众过滤披露范围 */
 async function blockForAudience(key, text, { topK = 4, embedUrl, isMaster = false, isOwnerScope = false, labelOf = null, context = null, poolOnly = false, asOf = 0 } = {}) {
   const chatType = String(key).split(':')[1] === 'g' ? 'group' : 'private';
   const at = Number(asOf) || 0;
+  const vecs = poolOnly ? null : await embed.embedTexts([String(text || '')], { url: embedUrl, timeoutMs: 1500 });
+  const qv = vecs && vecs[0];
   const data = load();
   const pool = [];
   for (const [skey, sess] of Object.entries(data.sessions || {})) {
@@ -1187,26 +1308,14 @@ async function blockForAudience(key, text, { topK = 4, embedUrl, isMaster = fals
   }
   if (!pool.length) return { text: '', items: [] };
   if (poolOnly) return { text: '', items: pool };
-  const vecs = await embed.embedTexts([String(text || '')], { url: embedUrl, timeoutMs: 1500 });
-  const qv = vecs && vecs[0];
   const now = at || Date.now();
-  const scored = pool.map((x) => scoreItem(x, { query: text, key, qv, now, context }))
-    .sort((a, b) => b.score - a.score);
-  const best = scored[0].score;
-  const cutoff = Math.max(qv ? 0.35 : 0.15, best * 0.78);
-  const hit = [];
-  let dirty = false;
-  for (const x of scored) {
-    if (x.score < cutoff || hit.length >= topK) break;
-    if (hit.some((p) => nearDuplicate(p.text, x.text))) {
-      if (!at) { bumpPenalty(data, x, 0.1); dirty = true; }
-      continue;
-    }
-    hit.push(x);
-    if (!at) { bumpPenalty(data, x, -0.05); touchUsed(data, x); dirty = true; }
+  const { hit, duplicates, scored } = rankAudiencePool(pool, { text, key, qv, now, context, topK });
+  if (!at && (hit.length || duplicates.length)) {
+    for (const x of duplicates) bumpPenalty(data, x, 0.1);
+    for (const x of hit) { bumpPenalty(data, x, -0.05); touchUsed(data, x); }
+    save(data);
   }
-  if (dirty) save(data);
-  logRetrievalShadow(key, text, hit, shadowMmr(scored, topK));
+  if (!at) logRetrievalShadow(key, text, hit, shadowMmr(scored, topK));
   const label = (it) => {
     const o = it.origin || {};
     if (o.session === key) return '';
@@ -1257,12 +1366,15 @@ function consolidate(key, { simThreshold = 0.55, staleDays = 180, minImportance 
   const kept = [];
   let merged = 0;
   for (const x of [...active].sort((a, b) => (Number(b.importance) || 0) - (Number(a.importance) || 0))) {
-    const dup = kept.find((k) => sim(k.text, x.text));
+    const dup = kept.find((k) => !mergeBlock(k, x) && sim(k.text, x.text));
     if (dup) {
       shadow('would_consolidate', {
         scope: key, oldText: x.text, newText: dup.text, action: 'state-superseded',
       });
-      ledger.transition(x, { state: 'superseded', scope: key, reason: 'consolidation', op: 'consolidate', invalidatedBy: dup.id });
+      if (!ledger.transition(x, { state: 'superseded', scope: key, reason: 'consolidation', op: 'consolidate', invalidatedBy: dup.id })) {
+        kept.push(x);
+        continue;
+      }
       x.mergedInto = dup.id;
       merged += 1;
       continue;
@@ -1348,7 +1460,7 @@ function reinforce(ids, { factor = 1.03, now = Date.now() } = {}) {
   let n = 0;
   for (const s of Object.values(data.sessions || {})) {
     for (const it of s.items || []) {
-      if (!set.has(String(it.id))) continue;
+      if (!set.has(String(it.id)) || (it.state || 'active') !== 'active' || it.redactedText || it.purgedAt) continue;
       it.importance = Math.min(1, (Number(it.importance) || 0.5) * factor);
       it.replayCount = (Number(it.replayCount) || 0) + 1;
       it.lastReplayAt = now;
@@ -1372,9 +1484,10 @@ function backfillTemporal() {
 }
 
 module.exports = {
-  blockForAudience, markUsedGlobal,
+  validAt, blockForAudience, markUsedGlobal,
+  audienceAllows, timeMatchOf, rankAudiencePool, mergeBlock, normText, tokens,
   blockForWithItems,
-  addMany, search, blockFor, stats, setDataDir, load, subjectOf, keywordScore, correct,
+  addMany, search, blockFor, stats, setDataDir, load, subjectOf, keywordScore, correct, replaceFact,
   listFacts, removeAt, removeByText, restore, purgeExpiredDeletes, DELETE_WINDOW_MS, detail, pruneSuperseded, dedupeSession, markObsolete, markUsed, consolidate, supersedeById, updateTextById, updateFactById, dueForReview, markReviewed, salientForReplay, reinforce, timeline, applyForgetting, sourceStatusOf, backfillSourceStatus, backfillEmbeddings,
   rebindIdentity, backfillTombstones, backfillTemporal, timeWindowOf,
 };

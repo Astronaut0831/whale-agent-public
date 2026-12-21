@@ -22,16 +22,7 @@ const FIXTURE_LEGACY_COPY = path.join(FIXTURES, 'legacy-persona-copy.md');
 const ROOT = path.resolve(__dirname, '..', '..');
 const LOCAL_CARD = path.join(ROOT, 'personas', 'whale.card.json');
 const LOCAL_PERSONA = path.join(ROOT, 'personas', 'whale-agent.md');
-const LOCAL_LEGACY = path.join(ROOT, 'personas', 'whale-agent.legacy.md');
-const LOCAL_PRE_V3 = path.join(ROOT, 'personas', 'whale-agent.md.pre-v3-20261127.bak');
-
-// These files are deliberately gitignored. CI/fresh clones have no personas/,
-// so the two checks below are skipped there; they never assert private content.
-// Local audit note (2026-11-26): personas/whale-agent.legacy.md is 11842 bytes,
-// SHA-256 c8bf3c9f946d1bb3543d2d4053fbcd180250bd4669a2e3fc11a56b83dd756bdb,
-// byte-identical to personas/whale-agent.md. This is a note, not a CI assertion.
 const hasLocalDraft = fs.existsSync(LOCAL_CARD);
-const hasLocalLegacy = fs.existsSync(LOCAL_LEGACY) && fs.existsSync(LOCAL_PRE_V3);
 
 function fixtureText(file = FIXTURE_CARD) {
   return fs.readFileSync(file, 'utf8');
@@ -190,12 +181,8 @@ test('local draft role card validates and fits the budget (local-only)', {
   assert.ok(chars <= ROLE_CARD_MAX_CHARS);
 });
 
-test('local legacy persona matches the pre-v3 backup (local-only)', {
-  skip: hasLocalLegacy ? false : 'local legacy/pre-v3 files are absent',
+test('active local persona entry is non-empty', {
+  skip: fs.existsSync(LOCAL_PERSONA) ? false : 'local persona is absent',
 }, () => {
-  const backup = fs.readFileSync(LOCAL_PRE_V3);
-  const legacy = fs.readFileSync(LOCAL_LEGACY);
-  assert.equal(legacy.equals(backup), true);
-  // v3 修改的是当前 persona，不再要求当前文件等于 legacy 备份。
-  assert.ok(fs.existsSync(LOCAL_PERSONA));
+  assert.ok(fs.readFileSync(LOCAL_PERSONA, 'utf8').trim());
 });

@@ -47,22 +47,26 @@ function hashOf(text) {
 }
 
 /** 写一条墓碑 */
-function add(text, { scope = '', by = 'member' } = {}) {
+function add(text, opts) {
+  const data = load();
+  const item = upsert(data, text, opts);
+  if (item) save(data);
+  return item;
+}
+
+function upsert(d, text, { scope = '', by = 'member' } = {}) {
   const t = String(text || '').trim();
   if (t.length < 2) return null;
   const h = hashOf(t);
-  const d = load();
   const hit = d.items.find((x) => x.h === h && String(x.s || '') === String(scope || ''));
   if (hit) {
     hit.ts = Date.now();
     hit.by = by;
-    save(d);
     return hit;
   }
   const item = { h, l: t.slice(0, 12), ts: Date.now(), s: String(scope || ''), by };
   d.items.push(item);
   d.items = prune(d.items);
-  save(d);
   return item;
 }
 
@@ -81,12 +85,12 @@ function prune(items) {
 }
 
 /** 是否命中墓碑（同会话；包含关系也算命中） */
-function hit(text, scope = '') {
-  const d = load();
+function hit(text, scope = '', d = load()) {
   const n = norm(text);
   if (!n) return false;
   return d.items.some((x) => {
     if (String(x.s || '') !== String(scope || '')) return false;
+    if (!x.l && x.by === 'maintenance') return x.h === hashOf(text);
     const a = norm(x.l);
     // 只有短标签可用，做双向包含判断
     return a && (n.includes(a) || a.includes(n));
@@ -103,4 +107,4 @@ function stats() {
   return { total: d.items.length, master: d.items.filter((x) => x.by === 'master').length };
 }
 
-module.exports = { add, hit, filter, stats, prune, setDataDir, load, hashOf, norm };
+module.exports = { add, upsert, hit, filter, stats, prune, setDataDir, load, hashOf, norm };

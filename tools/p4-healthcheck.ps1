@@ -1,6 +1,7 @@
-$ErrorActionPreference = 'SilentlyContinue'
+﻿$ErrorActionPreference = 'SilentlyContinue'
 $root = Split-Path -Parent $PSScriptRoot
-. (Join-Path $PSScriptRoot 'runtime-services.ps1')
+. (Join-Path $PSScriptRoot 'service-lifecycle.ps1')
+Initialize-WhaleRuntimeEnvironment
 $profilesRoot = Join-Path $env:USERPROFILE '.dsh\profiles'
 $profile = Join-Path $profilesRoot 'web\cordis.patch.yml'
 $checks = @()
@@ -9,20 +10,25 @@ function Add-Check($name, $ok, $detail) {
   $script:checks += [pscustomobject]@{ name = $name; ok = [bool]$ok; detail = [string]$detail }
 }
 
-$c = Get-NetTCPConnection -LocalPort 3080 -State Listen | Select-Object -First 1
-Add-Check 'gui-3080' ([bool]$c) $(if ($c) { 'pid=' + $c.OwningProcess } else { 'down' })
-$c = Get-NetTCPConnection -LocalPort 8788 -State Listen | Select-Object -First 1
-Add-Check 'adapter-8788' ([bool]$c) $(if ($c) { 'pid=' + $c.OwningProcess } else { 'down' })
-$c = Get-NetTCPConnection -LocalPort 8791 -State Listen | Select-Object -First 1
-Add-Check 'memory-8791' ([bool]$c) $(if ($c) { 'pid=' + $c.OwningProcess } else { 'down' })
-
+try {
+  $snapshot = Invoke-WhaleLifecycleLock { Invoke-WhaleLifecycleCommand -Action status }
+  Add-Check 'stack-enabled' (-not $snapshot.stackStopped) "paused=$($snapshot.stackStopped)"
+  Add-Check 'single-gui-owner' (-not $snapshot.legacyGuiSupervisor) "legacy=$($snapshot.legacyGuiSupervisor)"
+  foreach ($entry in $snapshot.services) {
+    $name = $entry.service
+    if ($name -eq 'qq-transport' -and -not $entry.running -and -not $entry.stopFlag -and
+        -not (Test-Path -LiteralPath (Join-Path (Get-WhaleQqRoot) 'srcdapter-transport.js'))) { continue }
+    $verified = $entry.verifiedPids.Count -gt 0 -and -not $entry.unverified
+    $ok = $verified -and (-not $WhalePorts.ContainsKey($name) -or $entry.listening)
+    if ($entry.stopFlag) { $ok = -not $entry.running }
+    Add-Check $name $ok "verified=$verified listening=$($entry.listening) paused=$($entry.stopFlag)"
+  }
+} catch {
+  Add-Check 'lifecycle' $false $_.Exception.Message
+}
+$WhaleConsoleHealthUrl = "http://127.0.0.1:$($WhalePorts.console)/api/health"
 Add-Check 'adapter-health' (Test-WhaleHttpHealth $WhaleAdapterHealthUrl -TimeoutSec 5) $WhaleAdapterHealthUrl
 Add-Check 'console-health' (Test-WhaleHttpHealth $WhaleConsoleHealthUrl -TimeoutSec 5) $WhaleConsoleHealthUrl
-
-$bridge = Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -like '*wechatauto_bridge*' }
-Add-Check 'bridge' ([bool]$bridge) $(if ($bridge) { 'pid=' + $bridge.ProcessId } else { 'down' })
-$wd = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match '-File\s+.*adapter-watchdog\.ps1' }
-Add-Check 'watchdog' ([bool]$wd) $(if ($wd) { 'pid=' + $wd.ProcessId } else { 'down' })
 
 $profileText = Get-Content -LiteralPath $profile -Raw -Encoding UTF8
 Add-Check 'no-fixed-session-plugin' (-not ($profileText -match 'whale-fixed-session')) ''

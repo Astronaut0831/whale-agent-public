@@ -19,22 +19,23 @@ function file() {
   return path.join(DATA_DIR, 'fact-ledger.jsonl');
 }
 
-function append(entry = {}) {
+function append(entry = {}, staged) {
   try {
     const row = { v: 1, ts: Date.now(), ...entry };
+    if (staged) { staged.push(row); return row; }
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.appendFileSync(file(), JSON.stringify(row) + '\n', 'utf8');
     return row;
   } catch { return null; }
 }
 
-function transition(item, { state, scope = '', reason = '', op = 'state', invalidatedBy = '', newText = '' } = {}) {
+function transition(item, { state, scope = '', reason = '', op = 'state', invalidatedBy = '', newText = '' } = {}, staged) {
   if (!item) return null;
   const terminal = state && state !== 'active';
   const text = terminal ? '' : String(item.text || '');
   const textHash = terminal ? hashText(item.text + '\n' + newText) : '';
   // Event-first：ledger 写失败时绝不改 state。
-  const row = append({ op, scope, factId: item.id || '', text, textHash, redacted: terminal, state, reason, invalidatedBy });
+  const row = append({ op, scope, factId: item.id || '', text, textHash, redacted: terminal, state, reason, invalidatedBy }, staged);
   if (!row) return null;
   const now = Date.now();
   item.state = state;

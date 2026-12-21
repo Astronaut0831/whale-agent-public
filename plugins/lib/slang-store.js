@@ -178,7 +178,7 @@ export function createSlangStore({ dataDir, maxEntries = SLANG_MAX_ENTRIES, onCo
     entries = capped.entries;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(entries, null, 2), 'utf8');
+    fs.writeFileSync(tmp, JSON.stringify(entries, null, 2), { encoding: 'utf8', flush: true });
     fs.renameSync(tmp, file);
     return { dropped: capped.dropped };
   }
@@ -191,16 +191,23 @@ export function createSlangStore({ dataDir, maxEntries = SLANG_MAX_ENTRIES, onCo
       .map((e) => ({ ...e, evidence: [...e.evidence], sources: [...e.sources] }));
   }
 
+  function validateScope(input, entry) {
+    if ((input.platform && input.platform !== entry.platform) || (input.scope && input.scope !== entry.scope))
+      throw Error('词条的适用范围无效');
+  }
+
   function upsert(input = {}) {
     const next = normalizeSlangEntry(input);
+    validateScope(input, next);
     if (!next.content) throw new Error('黑话内容不能为空');
     const existing = entries.find((e) => contentKey(e.content) === contentKey(next.content)
       && e.platform === next.platform
       && e.scope === next.scope);
     if (existing) {
+      if (input.source === 'manual') throw Error('此范围内已有同名词条，请直接编辑');
       const merged = normalizeSlangEntry({
         ...existing,
-        ...next,
+        ...(existing.status === SLANG_STATUS.CANDIDATE && existing.source !== 'manual' ? next : {}),
         id: existing.id,
         // 人工审核结果不能被后续候选提取覆盖。
         status: existing.status,
@@ -230,6 +237,8 @@ export function createSlangStore({ dataDir, maxEntries = SLANG_MAX_ENTRIES, onCo
   function update(id, patch = {}) {
     const index = entries.findIndex((e) => e.id === id);
     if (index < 0) return null;
+    if (patch.updatedAt && patch.updatedAt !== entries[index].updatedAt)
+      throw Error('词条已变化，请刷新后重新核对');
     const next = normalizeSlangEntry({
       ...entries[index],
       ...patch,
@@ -239,6 +248,10 @@ export function createSlangStore({ dataDir, maxEntries = SLANG_MAX_ENTRIES, onCo
       content: patch.content === undefined ? entries[index].content : patch.content,
       updatedAt: new Date().toISOString(),
     });
+    validateScope(patch, next);
+    if (!next.content || (next.status === SLANG_STATUS.CONFIRMED && !next.meaning)) throw Error('请填写词条和含义');
+    if (entries.some((e, i) => i !== index && e.platform === next.platform && e.scope === next.scope &&
+      contentKey(e.content) === contentKey(next.content))) throw Error('此范围内已有同名词条');
     entries[index] = next;
     save();
     return next;

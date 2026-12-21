@@ -13,10 +13,10 @@ test('backfill missingOnly skips already-covered episode ids', async () => {
     const history = path.join(dir, 'history.jsonl');
     const episodes = path.join(dir, 'episodes.jsonl');
     fs.writeFileSync(history, [
-      { role: 'user', chatId: '744249866', uid: '2629634394', msgId: '1', ts: 1, text: 'a' },
-      { role: 'user', chatId: '744249866', uid: '2629634394', msgId: '2', ts: 2, text: 'b' },
+      { role: 'user', chatId: '100000001', uid: '100000002', msgId: '1', ts: 1, text: 'a' },
+      { role: 'user', chatId: '100000001', uid: '100000002', msgId: '2', ts: 2, text: 'b' },
     ].map((x) => JSON.stringify(x)).join('\n') + '\n', 'utf8');
-    fs.writeFileSync(episodes, JSON.stringify({ id: 'qq:group:744249866:1' }) + '\n', 'utf8');
+    fs.writeFileSync(episodes, JSON.stringify({ id: 'qq:group:100000001:1' }) + '\n', 'utf8');
     const posted = [];
     const fetchImpl = async (url, opts) => {
       posted.push(JSON.parse(opts.body));
@@ -27,6 +27,6 @@ test('backfill missingOnly skips already-covered episode ids', async () => {
     });
     assert.equal(out.posted, 1);
     assert.equal(posted.length, 1);
-    assert.equal(posted[0].episodeId, 'qq:group:744249866:2');
+    assert.equal(posted[0].episodeId, 'qq:group:100000001:2');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -1,5 +1,6 @@
 /** 把记忆 HTTP 服务注册成 agent 工具。 */
 
+import { registerQuoteTool } from './quote-tool.js';
 const textRender = (_args, value) => [{ type: 'text', text: JSON.stringify(value) }];
 
 import fs from 'node:fs';
@@ -155,32 +156,7 @@ export function registerMemoryTools(agentCtx, { memoryUrl, token = '', scope, is
     },
   });
 
-  agentCtx.tools.register({
-    name: 'qq_quote',
-    description: 'Send a QQ message that quotes a specific recent message. Use ref from [#qN] in context; target is a fallback by sender/snippet.',
-    parameters: {
-      type: 'object',
-      properties: {
-        ref: { type: 'string', description: 'opaque quote handle from [#qN]' },
-        target: { type: 'string', description: 'fallback: sender name, QQ number, or snippet' },
-        text: { type: 'string', description: 'reply text' },
-      },
-      required: ['text'],
-      additionalProperties: false,
-    },
-    output: { schema: { type: 'object', properties: { ok: { type: 'boolean' }, replyTo: { type: 'string' } } }, render: textRender },
-    async execute(args) {
-      if (!/^qq:[gu]:/.test(String(scope)) && String(scope) !== 'gui:whale') throw new Error('only QQ chats support quoting');
-      const r = await fetchImpl(String(adapterUrl).replace(/\/+$/, '') + '/api/qq/quote', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...(token ? { 'x-bot-token': token } : {}) },
-        body: JSON.stringify({ scope, ref: String(args.ref || ''), target: String(args.target || ''), text: String(args.text || '') }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || 'quote HTTP ' + r.status);
-      return { ok: true, replyTo: String(d.replyTo || '') };
-    },
-  });
+  registerQuoteTool(agentCtx, { scope, token, adapterUrl, fetchImpl });
 
   agentCtx.tools.register({
     name: 'qq_favorite_sticker',
@@ -240,17 +216,25 @@ export function registerMemoryTools(agentCtx, { memoryUrl, token = '', scope, is
     parameters: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'What to recall' },
+        query: { type: 'string', description: 'What to recall. For intent use a short literal topic such as 咖啡 or 寄件.' },
+        intent: { type: 'string', enum: ['preference', 'task', 'attribution', 'mood'],
+          description: 'Owner private chat evidence check. On clarify ask for context. On abstain say evidence is insufficient. Never infer truth from reported speech or retry via ordinary recall.' },
+        asOf: { type: 'integer', description: 'Optional past Unix milliseconds for intent only' },
         limit: { type: 'number', description: 'Max facts, default 4' },
       },
       required: ['query'],
       additionalProperties: false,
     },
     output: {
-      schema: { type: 'object', properties: { items: { type: 'array', items: { type: 'object' } } } },
+      schema: { type: 'object', properties: { action: { type: 'string' }, reason: { type: 'string' }, items: { type: 'array', items: { type: 'object' } } } },
       render: textRender,
     },
     async execute(args) {
+      if (args.intent !== undefined || args.asOf !== undefined) {
+        const d = await call('/memory/decision', { query: String(args.query || ''), intent: args.intent, asOf: args.asOf });
+        if (!['recall', 'clarify', 'abstain'].includes(d.action)) throw new Error('invalid memory decision');
+        return { action: d.action, reason: d.reason, items: d.action === 'recall' ? d.items : [] };
+      }
       const d = await call('/recall', { query: String(args.query || ''), limit: Number(args.limit) || 4 });
       return { items: d.items || [] };
     },
@@ -390,12 +374,12 @@ export function registerMemoryTools(agentCtx, { memoryUrl, token = '', scope, is
 
   agentCtx.tools.register({
     name: 'send_local_media',
-    description: 'Send a local file returned by mcp__aimodels__* to the current QQ/WeChat chat. MCP generation tools auto-start ComfyUI and self-heal; do NOT preflight with comfy_status and do NOT start services manually. Use generate_image for new pictures, edit_image for local changes (preserves face), img2img for full restyles, face_swap for face-only, text_to_speech for voice. Then pass their returned absolute path here (PNG -> image; FLAC -> file). kind is auto-detected; override only if needed.',
+    description: 'Send a local file returned by mcp__aimodels__* to the current QQ/WeChat chat. MCP generation tools auto-start ComfyUI and self-heal; do NOT preflight with comfy_status and do NOT start services manually. Use generate_image for new pictures, edit_image for local changes (preserves face), img2img for full restyles, face_swap for face-only, text_to_speech for voice. Then pass their returned absolute path here. PNG -> image; for TTS on QQ, pass the FLAC path and it is delivered as a native voice record automatically (kind=record also works); WeChat audio is sent as a file.',
     parameters: {
       type: 'object',
       properties: {
         path: { type: 'string', description: 'absolute local path returned by mcp__aimodels__*' },
-        kind: { type: 'string', enum: ['image', 'file'], description: 'optional override' },
+        kind: { type: 'string', enum: ['image', 'file', 'record'], description: 'optional override; record is QQ-only voice' },
         text: { type: 'string', description: 'optional caption' },
       },
       required: ['path'],
@@ -409,9 +393,10 @@ export function registerMemoryTools(agentCtx, { memoryUrl, token = '', scope, is
       const file = path.resolve(String(args.path || ''));
       if (!fs.existsSync(file)) throw new Error('local media not found: ' + file);
       const ext = path.extname(file).toLowerCase();
-      const kind = args.kind === 'image' || args.kind === 'file'
+      const audio = ['.flac', '.wav', '.amr', '.silk', '.ogg', '.mp3', '.m4a'].includes(ext);
+      const kind = args.kind === 'image' || args.kind === 'file' || args.kind === 'record'
         ? args.kind
-        : (['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext) ? 'image' : 'file');
+        : (['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext) ? 'image' : (audio && String(scope).startsWith('qq:') ? 'record' : 'file'));
       const r = await fetchImpl(String(adapterUrl).replace(/\/+$/, '') + '/api/media/send', {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(token ? { 'x-bot-token': token } : {}) },

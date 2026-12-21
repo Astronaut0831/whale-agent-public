@@ -148,7 +148,7 @@ adapter 生成摘要/fact
 
 ## 6. 召回契约
 
-### 当前（ADR-0020）
+### 当前（ADR-0020、0022、0027）
 
 ```text
 memory_recall
@@ -157,10 +157,22 @@ memory_recall
 → asOf / 空 Claim 库回退 fact
 ```
 
+派生 Claim 的生命周期与历史查询边界见 [ADR-0027](adr/0027-memory-recall-lifecycle.md)。先选最新版本，再核对 fact 状态。删除优先于时间区间，显式 asOf 走 fact。容量阈值只用于监测，写入时不淘汰旧记录。
+
+离线回放共享 Claim 评分和 fact 的纯排序函数。显式日期、相对日期约束事件时间，asOf 查询事实有效区间。回放的证据、主体、词面和时间过滤只用于实验。旧 v1 备份缺少 Claim、契约事件与账本，恢复可能使当前已拦截的派生 Claim 再次有效。正式恢复前必须重新检查事实、墓碑和各日志的版本差异。预检冲突拒绝覆盖。中断恢复、纠正目标选择、有效时间和日志边界见 [ADR-0028](adr/0028-memory-restore-and-correction.md)。
+
+本地 v2 快照携带 Claim、契约事件、账本和纠正状态，普通导出继续走 v1。仅在事实仍有效且可独立验证缺失的派生行时允许补写。不得从孤立 Claim 重建事实。详见 [ADR-0029](adr/0029-memory-snapshots-and-repair.md)。
+
+纠正与候选审批共享恢复日志。写入、去重和巩固使用相同的合并保护条件。详见 [ADR-0030](adr/0030-correction-transaction-and-merge.md)。普通新增、同文合并、删除、恢复和到期清除的提交范围见 [ADR-0032](adr/0032-memory-evidence-and-writes.md)。游标在事实成功后单独原子更新。手动与定时抽取互斥。巩固、手工编辑和归档仍需独立检查。
+
+工具 memory_recall 可选 intent 进入只读判断。仅当前主人私聊或主 GUI 同域取证，不返回引文。证据冲突时追问，证据不足时拒答。普通召回排序不变。
+
 Claim 为逻辑真相源；`memories.json` 为 Belief/fact 物化缓存。
 回滚：memory-server env `MEMORY_RECALL_SOURCE=fact`，重启即可，不改数据。
 
 ### 自动召回
+
+[聊天与 QQ 上下文核查](audits/2026-12-17-chat-context.md) 记录当前轮查询词与显式群历史的分工，以及查询来源和缓存诊断。
 
 ```text
 当前对话
@@ -177,6 +189,10 @@ episode 只做证据
 自动召回必须有 scope 隔离
 不把整库塞进 prompt
 ```
+
+### 历史治理
+
+[历史记忆治理](audits/2026-12-17-memory-governance.md) 使用鉴权预检、摘要确认、备份和同一恢复日志。仅显式维护时执行。对缺少事实的派生 Claim 追加撤回记录，来源错位的事实适用七天恢复窗口。健康接口 orphans 包含已终止项目，当前风险看 orphanUnresolved。
 
 ## 7. 离线能力
 

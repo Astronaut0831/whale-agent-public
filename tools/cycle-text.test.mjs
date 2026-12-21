@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildCyclePromptText, buildGroupHistoryBlock, buildQuoteRefsBlock, buildCleanGroupTranscript } from '../plugins/platform-adapter/lib/cycle-text.js';
+import { buildCyclePromptText, buildGroupHistoryBlock, buildQuoteRefsBlock, buildGroupCycleTranscript, buildCleanGroupTranscript } from '../plugins/platform-adapter/lib/cycle-text.js';
 
 test('adapter imports the cycle envelope formatter used by hidden prompt bursts', () => {
   const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'plugins', 'platform-adapter', 'index.js'), 'utf8');
@@ -11,9 +11,9 @@ test('adapter imports the cycle envelope formatter used by hidden prompt bursts'
 });
 
 test('group history is sent in the visible session prompt, not only hidden context', () => {
-  const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'plugins', 'platform-adapter', 'index.js'), 'utf8');
-  assert.doesNotMatch(src, /hiddenParts\.unshift\(_historyBlock\)/);
-  assert.match(src, /chatType === 'group' \? \(cleanGroupText \|\| promptText\)/);
+  const rows = [{ msgId: 'old', name: '乙', text: '背景', ts: 1 }, { msgId: 'a', name: '甲', text: '同轮前文', ts: 2 }];
+  const snapshot = [{ messageId: 'a', senderName: '甲', text: '同轮前文', ts: 2 }, { messageId: 'b', senderName: '甲', text: '新消息' }];
+  assert.equal(buildGroupCycleTranscript(rows, snapshot), '乙：背景\n\n甲：同轮前文\n\n甲：新消息');
 });
 
 test('clean group transcript drops time/id/system text and puts newest last', () => {

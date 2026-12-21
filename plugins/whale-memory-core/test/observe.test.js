@@ -82,7 +82,7 @@ test('群消息由 adapter 逐条写 episode，memory-core 不重复写 turn', (
   try {
     apply(h.ctx, {
       targetSessionId: 'session-target',
-      scope: 'qq:g:744249866',
+      scope: 'qq:g:100000001',
       memoryUrl: 'http://memory',
       dataDir: dir,
       spoolDir: path.join(dir, 'spool'),

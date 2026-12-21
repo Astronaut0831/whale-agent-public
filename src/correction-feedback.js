@@ -8,15 +8,15 @@ function load(dataDir) {
     const d = JSON.parse(fs.readFileSync(path.join(String(dataDir), 'memory-corrections.json'), 'utf8'));
     return Array.isArray(d) ? d : [];
   } catch (e) {
-    if (e && e.code !== 'ENOENT') console.error('[corrections] load failed:', e.message);
+    if (e && e.code !== 'ENOENT') console.error('[corrections] load failed:', e.code || 'invalid JSON');
     return [];
   }
 }
 
-function suppressed(text, scope, dataDir) {
+function suppressed(text, scope, dataDir, rows = load(dataDir)) {
   const t = String(text || '');
   if (!t) return false;
-  return load(dataDir).some((c) => c && c.oldText && String(c.oldText).trim()
+  return rows.some((c) => c && c.oldText && String(c.oldText).trim()
     && (!c.scope || String(c.scope) === String(scope))
     && t.includes(String(c.oldText)));
 }

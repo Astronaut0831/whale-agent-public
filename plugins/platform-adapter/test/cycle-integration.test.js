@@ -61,6 +61,7 @@ function createFakeBroker() {
       };
     },
     async call(method) {
+      if (method === 'session/create') return { sessionId: 'group-sid' };
       if (method === 'session/list') return { items: [] };
       if (method === 'session/page') return { records: [] };
       return {};
@@ -233,12 +234,89 @@ test('fast A/B/C is merged into one prompt and one cycle', { timeout: 15000 }, a
     assert.equal(items.length, 1, 'one merged answer must enqueue exactly one bubble');
     assert.equal(items[0].chatKey, 'wechat:wxid_master');
     assert.equal(items[0].cycleVersion, 3);
-    assert.equal(items[0].meta.quoteText, 'C', 'quote anchor is the latest admitted message');
+    assert.equal(items[0].meta.quoteText, '', 'no automatic quote without an explicit directive');
 
     const cycle = readCycles(setup.dir)['wechat:wxid_master'];
     assert.equal(cycle.version, 3);
     assert.deepEqual(cycle.snapshot.map((item) => item.text), ['A', 'B', 'C']);
     assert.equal(cycle.status, 'publishing');
+  } finally {
+    setup.dispose();
+  }
+});
+
+test('quote_message pending quote applies to the next reply', async () => {
+  const broker = createFakeBroker();
+  let setup;
+  broker.handler = async () => {
+    const r = await fetch(setup.base + '/api/quote/pending', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-bot-token': 't' },
+      body: JSON.stringify({ scope: 'wechat:u:wxid_master', target: '原话' }),
+    });
+    assert.equal(r.status, 200);
+    return { text: '收到', traceId: 't-quote', turn: 1, seq: 1 };
+  };
+  setup = await setupAdapter({ broker });
+  try {
+    const r = await hook(setup.base, 'wechat', {
+      chat_id: 'wxid_master', chat_type: 'private', sender_id: 'wxid_master',
+      sender_name: '主人', msg_id: 'm-quote', text: '原话', timestamp: Date.now(),
+    });
+    assert.equal(r.status, 200);
+    await waitFor(() => readOutbox(setup.dir).length === 1);
+    const item = readOutbox(setup.dir)[0];
+    assert.equal(item.text, '收到');
+    assert.equal(item.meta.quoteText, '原话');
+  } finally {
+    setup.dispose();
+  }
+});
+
+test('quote_message pending quote can match by time', async () => {
+  const broker = createFakeBroker();
+  let setup;
+  const ts = Date.now();
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  broker.handler = async () => {
+    const r = await fetch(setup.base + '/api/quote/pending', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-bot-token': 't' },
+      body: JSON.stringify({ scope: 'wechat:u:wxid_master', time: stamp }),
+    });
+    assert.equal(r.status, 200);
+    return { text: '收到', traceId: 't-quote-time', turn: 1, seq: 1 };
+  };
+  setup = await setupAdapter({ broker });
+  try {
+    const r = await hook(setup.base, 'wechat', {
+      chat_id: 'wxid_master', chat_type: 'private', sender_id: 'wxid_master',
+      sender_name: '主人', msg_id: 'm-quote-time', text: '原话', timestamp: ts,
+    });
+    assert.equal(r.status, 200);
+    await waitFor(() => readOutbox(setup.dir).length === 1);
+    assert.equal(readOutbox(setup.dir)[0].meta.quoteText, '原话');
+  } finally {
+    setup.dispose();
+  }
+});
+
+test('inbound quote content is visible and labeled as quoting the bot', async () => {
+  const broker = createFakeBroker();
+  const setup = await setupAdapter({ broker });
+  try {
+    const r = await hook(setup.base, 'wechat', {
+      chat_id: 'wxid_master', chat_type: 'private', sender_id: 'wxid_master',
+      sender_name: '主人', msg_id: 'm-in-quote', text: '在吗',
+      reply_text: '鲸鲸之前说的话', reply_to_bot: true, timestamp: Date.now(),
+    });
+    assert.equal(r.status, 200);
+    await waitFor(() => broker.prompts.length === 1);
+    assert.match(broker.prompts[0].text, /对方引用了你之前说的话/);
+    assert.match(broker.prompts[0].text, /鲸鲸之前说的话/);
+    assert.doesNotMatch(broker.prompts[0].text, /【可引用消息】/);
   } finally {
     setup.dispose();
   }
@@ -378,7 +456,7 @@ test('WeChat and QQ use separate cycles and outbox rows for the same chatId', { 
     assert.equal(qqItems.length, 1);
     assert.equal(qqItems[0].platform, 'qq');
     assert.equal(qqItems[0].chatId, sharedChatId);
-    assert.equal(qqItems[0].replyTo, 'iso-q', 'QQ first bubble must carry the anchor message id');
+    assert.equal(qqItems[0].replyTo, '', 'QQ must not auto-quote without quote_message');
     assert.equal(qqItems[0].text, 'QQ回复');
     assert.equal(take(10, 'wechat').length, 0, 'no QQ bubble may leak into the wechat queue');
     assert.equal(take(10, 'qq').length, 0, 'no wechat bubble may leak into the qq queue');
@@ -394,4 +472,34 @@ test('WeChat and QQ use separate cycles and outbox rows for the same chatId', { 
   } finally {
     setup.dispose();
   }
+});
+
+test('QQ group history survives cycle construction without repeating current messages or leaking other chats', async () => {
+  const broker = createFakeBroker();
+  const s = await setupAdapter({ broker, settleMs: 70 });
+  try {
+    fs.writeFileSync(path.join(s.dir, 'prompt-context-ready'), '1');
+    const at = Date.now();
+    const background = [
+      { platform: 'qq', chatId: '456', msgId: 'old', text: '明天吃火锅' },
+      { platform: 'wechat', chatId: '456', msgId: 'wx', text: '禁止跨平台' },
+      { platform: 'qq', chatId: '789', msgId: 'foreign', text: '禁止跨群' },
+    ];
+    fs.writeFileSync(path.join(s.dir, 'group-history.jsonl'), background.map(x =>
+      JSON.stringify({ ...x, role: 'user', name: '甲', ts: at })).join('\n') + '\n');
+    const group = { chat_id: '456', chat_type: 'group', sender_id: '777', sender_name: '乙', at_me: true, timestamp: at };
+    for (const [msg_id, text] of [['a', '喊你了'], ['b', '刚才说吃什么']]) {
+      const r = await hook(s.base, 'qq', { ...group, msg_id, text });
+      assert.equal(r.status, 200);
+    }
+    await waitFor(() => broker.prompts.length > 0);
+    const dir = path.join(s.dir, 'prompt-context');
+    const row = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0])));
+    assert.equal(row.recallQuery, '刚才说吃什么');
+    assert.match(broker.prompts[0].text, /明天吃火锅[\s\S]*喊你了[\s\S]*刚才说吃什么/);
+    assert.doesNotMatch(row.text, /禁止跨|刚才说吃什么/);
+    assert.doesNotMatch(broker.prompts[0].text, /禁止跨/);
+    assert.equal((broker.prompts[0].text.match(/喊你了/g) || []).length, 1);
+    assert.match(broker.prompts[0].text, /刚才说吃什么/);
+  } finally { s.dispose(); }
 });

@@ -11,6 +11,8 @@ export function startGuard(name, state, body = {}) {
   if (!SERVICE_NAMES.includes(name)) {
     return { ok: false, status: 400, error: '未知服务' };
   }
+  if (state.stackStopped) return { ok: false, status: 409, error: '整栈已暂停，请从启动入口恢复' };
+  if (state.unverified) return { ok: false, status: 409, error: '无法确认进程归属，请先检查原启动入口' };
   if (state.bridgeRunning) {
     return { ok: true, status: 200, alreadyRunning: true };
   }
@@ -43,39 +45,71 @@ function invokeLifecycle(ctx, action, name) {
   });
 }
 
-export async function getServices(ctx) {
-  const { root, qqRoot, checkPort } = ctx;
-  const [snapshot, webui, onebotHttp, onebotWs] = await Promise.all([
-    invokeLifecycle(ctx, 'status'),
-    checkPort(5099),
-    checkPort(3000),
-    checkPort(3001),
-  ]);
-  if (!snapshot.ok) throw new Error(snapshot.error || 'unable to read lifecycle state');
-  const wechat = snapshot.services.find(({ service }) => service === 'wechat-bridge');
-  const qq = snapshot.services.find(({ service }) => service === 'qq-transport');
-  const bridgeReady = readJson(path.join(root, 'data', 'bridge-ready.json'));
-  const qqStatus = readJson(path.join(qqRoot, 'state', 'adapter-transport-status.json'));
+// The WeChat bridge sends a heartbeat every 20s. QQ writes its file on
+// events only, so use the transport's regular outbox poll as its heartbeat.
+export const FRESH_MS = 60_000;
+
+export function bridgeSnapshot(snapshot, snowluma, marker, transport, signals, now = Date.now()) {
+  const base = (name) => {
+    const entry = snapshot.services.find(({ service }) => service === name);
+    const { running, unverified, stopFlag, verifiedPids, startedAt } = entry;
+    const alive = Boolean(running && !unverified && verifiedPids.length);
+    return { running, unverified, stopFlag, alive, startedAt, verifiedPids };
+  };
+  const current = (at, start) => Number.isSafeInteger(at) && Number.isSafeInteger(start)
+    && at >= start && at <= now;
+  const fresh = (at, start) => current(at, start) && now - at <= FRESH_MS;
+  const { verifiedPids, ...wx } = base('wechat-bridge');
+  const pid = marker?.pid;
+  const readyTime = Date.parse(marker?.readyAt);
+  // The ready file has second precision. An old PID may have been reused.
+  const initialized = wx.alive && verifiedPids.includes(pid) && Number.isFinite(wx.startedAt)
+    && readyTime >= wx.startedAt - 999 && readyTime <= now;
+  const beat = signals?.ok === true ? signals.wechat : null;
+  const heartbeatFresh = initialized && beat?.pid === pid && fresh(beat?.at, wx.startedAt);
+  const upstream = heartbeatFresh && beat.listener === true && beat.uia === true && beat.resting === false;
+  const authenticated = heartbeatFresh && beat.authenticated === true;
+  const { verifiedPids: qqPids, ...qq } = base('qq-transport');
+  const event = qq.alive && current(transport?.at, qq.startedAt)
+    && (transport.pid == null || qqPids.includes(transport.pid)) ? transport : null;
+  const polling = qq.alive && signals?.ok === true && fresh(signals.qqPollAt, qq.startedAt);
+  const connected = polling && snowluma.onebot && event?.connected === true;
+  const loggedIn = connected && event.starting === false && Boolean(event.selfId);
   return {
-    stackStopped: Boolean(snapshot.stackStopped),
-    snowluma: { webui, onebot: onebotHttp && onebotWs },
-    qqTransport: {
-      running: qq.running,
-      stopFlag: qq.stopFlag,
-      lastError: String(qqStatus?.lastError || ''),
-    },
+    stackStopped: Boolean(snapshot.stackStopped), snowluma,
+    signalsUnavailable: signals?.ok !== true,
+    legacyGuiSupervisor: Boolean(snapshot.legacyGuiSupervisor),
     wechatBridge: {
-      running: wechat.running,
-      ready: Boolean(bridgeReady?.readyAt && wechat.verifiedPids.includes(Number(bridgeReady.pid))),
-      stopFlag: wechat.stopFlag,
+      ...wx, initialized, pid: initialized ? pid : null, readyAt: initialized ? marker.readyAt : null,
+      heartbeatFresh, upstream: Boolean(upstream), authenticated,
+      ready: Boolean(upstream && authenticated && !wx.stopFlag && !snapshot.stackStopped),
+    },
+    qqTransport: {
+      ...qq, heartbeatFresh: polling, connected, authenticated: loggedIn,
+      ready: loggedIn && !qq.stopFlag && !snapshot.stackStopped,
+      starting: event?.starting === true, lastError: String(event?.lastError || ''),
+      lastInboundAt: event?.lastInboundAt, lastOutboundAt: event?.lastOutboundAt,
+      selfId: loggedIn ? event.selfId : null, nickname: loggedIn ? event.nickname : null,
     },
   };
+}
+
+export async function getServices(ctx) {
+  const { root, qqRoot, checkPort } = ctx;
+  const [snapshot, webui, onebotHttp, onebotWs, signals] = await Promise.all([
+    invokeLifecycle(ctx, 'status'), checkPort(5099), checkPort(3000), checkPort(3001),
+    ctx.readSignals?.(),
+  ]);
+  if (!snapshot.ok) throw new Error(snapshot.error || 'unable to read lifecycle state');
+  return bridgeSnapshot(snapshot, { webui, onebot: onebotHttp && onebotWs },
+    readJson(path.join(root, 'data', 'bridge-ready.json')),
+    readJson(path.join(qqRoot, 'state', 'adapter-transport-status.json')), signals);
 }
 
 function lifecycleError(result) {
   return {
     ok: false,
-    status: result.outcome === 'paused' || result.result?.outcome === 'remaining' ? 409 : 500,
+    status: ['paused', 'occupied', 'remaining'].includes(result.outcome || result.result?.outcome) ? 409 : 500,
     error: result.error || result.result?.reason || 'service operation failed',
   };
 }
@@ -90,9 +124,10 @@ export async function stopService(name, ctx) {
 export async function startService(name, ctx, body = {}) {
   if (!SERVICE_NAMES.includes(name)) return { ok: false, status: 400, error: '未知服务' };
   const state = await getServices(ctx);
-  if (state.stackStopped) return { ok: false, status: 409, error: '整栈已暂停，请从启动入口恢复' };
   const bridge = name === 'wechat-bridge' ? state.wechatBridge : state.qqTransport;
   const guard = startGuard(name, {
+    stackStopped: state.stackStopped,
+    unverified: bridge.unverified,
     onebot: state.snowluma.onebot,
     bridgeRunning: bridge.running && !bridge.stopFlag,
   }, body);

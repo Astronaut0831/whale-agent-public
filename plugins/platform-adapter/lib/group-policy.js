@@ -104,7 +104,7 @@ export function createGroupPolicy({ config = {}, history, stateFile, now = Date.
   const observe = (msg) => {
     if (!history) return;
     history.observe({
-      chatId: msg.chatId, role: 'user', text: msg.text, name: msg.senderName,
+      platform: msg.platform, chatId: msg.chatId, role: 'user', text: msg.text, name: msg.senderName,
       uid: msg.senderId, msgId: msg.msgId, ts: msg.ts,
       imagePath: msg.imagePath, mime: msg.mime,
     });
@@ -112,7 +112,7 @@ export function createGroupPolicy({ config = {}, history, stateFile, now = Date.
   const observeReply = (msg, text) => {
     if (!history) return;
     history.observe({
-      chatId: msg.chatId, role: 'assistant', text, name: '她', uid: 'bot', msgId: 'a_' + String(msg.msgId), ts: Date.now(),
+      platform: msg.platform, chatId: msg.chatId, role: 'assistant', text, name: '她', uid: 'bot', msgId: 'a_' + String(msg.msgId), ts: Date.now(),
     });
   };
 

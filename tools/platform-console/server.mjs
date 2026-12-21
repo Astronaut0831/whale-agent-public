@@ -45,11 +45,12 @@ async function adapterFetch(pathname, options = {}) {
       ...(INBOUND_TOKEN ? { 'x-bot-token': INBOUND_TOKEN } : {}),
       ...(options.headers || {}),
     },
-    signal: AbortSignal.timeout(10000),
+    signal: options.signal || AbortSignal.timeout(10000),
   });
   const text = await r.text();
   let data = null;
   try { data = JSON.parse(text); } catch { /* ignore */ }
+  if (!r.ok && (pathname.startsWith('/api/style/') || pathname.startsWith('/api/model') || ['/api/persona','/api/diagnostics','/api/tasks/cancel','/api/platforms/access'].includes(pathname))) throw new Error(data?.error || '适配器请求失败（HTTP ' + r.status + '）');
   if (!r.ok) throw new Error('adapter HTTP ' + r.status + ': ' + text.slice(0, 200));
   return data;
 }
@@ -110,14 +111,6 @@ function checkPort(port, host = '127.0.0.1', timeoutMs = 700) {
   });
 }
 
-function readJson(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
-  catch (e) {
-    if (e && e.code !== 'ENOENT') console.error('[console] json read failed:', file, e.message);
-    return null;
-  }
-}
-
 function tail(file, lines = 80) {
   try {
     const st = fs.statSync(file);
@@ -133,39 +126,47 @@ function tail(file, lines = 80) {
   }
 }
 
-function pidAlive(pid) {
-  const n = Number(pid);
-  if (!Number.isSafeInteger(n) || n <= 0) return false;
-  try { process.kill(n, 0); return true; } catch { return false; }
+async function readSignals() {
+  try {
+    return await adapterFetch('/api/bridge/status', { signal: AbortSignal.timeout(1500) });
+  } catch (error) {
+    // Older adapters have no observation endpoint. Never infer readiness.
+    return { unavailable: true };
+  }
 }
 
 async function adapterHealth() {
   try {
-    const r = await fetch(ADAPTER_URL + '/wechat/ping', { signal: AbortSignal.timeout(1500) });
+    const r = await fetch(ADAPTER_URL + '/healthz', { signal: AbortSignal.timeout(1500) });
     const text = await r.text();
-    return { ok: r.ok, status: r.status, body: text.slice(0, 200) };
+    return { ok: r.ok, status: r.status, consoleProtocol: JSON.parse(text).consoleProtocol || 0 };
   } catch (e) {
     return { ok: false, error: String(e && e.message || e) };
   }
 }
 
+async function dataSizes() {
+  const files=['memory-episodes.jsonl','memories.json','group-history.jsonl','adapter.log','tasks.json','memory-reply-feedback.json'];
+  return Promise.all(files.map(async name=>{
+    try {
+      const stat = await fs.promises.lstat(path.join(ROOT,'data',name));
+      return {name,bytes:stat.isFile()?stat.size:null};
+    } catch(e) {return {name,bytes:null,missing:e.code==='ENOENT'};}
+  }));
+}
+
 async function getStatus() {
-  const ports = await Promise.all(PORTS.map(async (p) => ({ ...p, ok: await checkPort(p.port) })));
-  const bridgeReady = readJson(path.join(ROOT, 'data', 'bridge-ready.json'));
-  const qq = readJson(path.join(QQ_ROOT, 'state', 'adapter-transport-status.json'));
-  const adapter = await adapterHealth();
-  const wechatPid = Number(bridgeReady && bridgeReady.pid) || 0;
+  const probes = new Map(PORTS.map(({ port }) => [port, checkPort(port)]));
+  const [ports, adapter, services] = await Promise.all([
+    Promise.all(PORTS.map(async (p) => ({ ...p, ok: await probes.get(p.port) }))),
+    adapterHealth(),
+    getServices({ root: ROOT, qqRoot: QQ_ROOT, checkPort: port => probes.get(port), readSignals })
+      .catch(error => ({ error: error.message })),
+  ]);
+  const { error, wechatBridge, qqTransport } = services;
   return {
-    at: Date.now(),
-    ports,
-    adapter,
-    wechat: {
-      ready: Boolean(bridgeReady && bridgeReady.readyAt),
-      readyAt: bridgeReady && bridgeReady.readyAt || null,
-      pid: wechatPid || null,
-      alive: wechatPid ? pidAlive(wechatPid) : false,
-    },
-    qqTransport: qq || null,
+    sizes:await dataSizes(), consoleProtocol: 2, at: Date.now(), ports, adapter, services: error ? null : services,
+    serviceError: error, wechat: wechatBridge ?? null, qqTransport: qqTransport ?? null,
     snowluma: {
       url: SNOWLUMA_URL,
       webui: ports.find((p) => p.port === 5099)?.ok || false,
@@ -351,11 +352,19 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(302, { location: '/login' });
       return res.end();
     }
+    if (url.pathname === '/api/tasks/cancel' && req.method === 'POST') {
+      if (!req.headers['content-type']?.startsWith('application/json')) return sendJson(res,415,{ok:false,error:'JSON required'});
+      return sendJson(res,200,await adapterFetch('/api/tasks/cancel',{method:'POST',body:await readBody(req)}));
+    }
+    if (url.pathname === '/api/diagnostics' && req.method === 'GET') {
+      res.setHeader('Cache-Control','no-store');
+      return sendJson(res,200,await adapterFetch('/api/diagnostics'));
+    }
     if (url.pathname === '/api/status') {
       return sendJson(res, 200, await getStatus());
     }
     if (url.pathname === '/api/services' && req.method === 'GET') {
-      return sendJson(res, 200, await getServices({ root: ROOT, qqRoot: QQ_ROOT, checkPort }));
+      return sendJson(res, 200, await getServices({ root: ROOT, qqRoot: QQ_ROOT, checkPort, readSignals }));
     }
     const serviceStop = url.pathname.match(/^\/api\/services\/([a-z-]+)\/stop$/);
     if (serviceStop && req.method === 'POST') {
@@ -399,6 +408,10 @@ const server = http.createServer(async (req, res) => {
         body: JSON.stringify(body),
       }));
     }
+    if (url.pathname === '/api/model/probe' && req.method === 'POST') {
+      if (!req.headers['content-type']?.startsWith('application/json')) return sendJson(res,415,{ok:false,error:'JSON required'});
+      return sendJson(res,200,await adapterFetch('/api/model/probe',{method:'POST',body:await readBody(req),signal:AbortSignal.timeout(130000)}));
+    }
     if (url.pathname === '/api/model/judge' && req.method === 'PUT') {
       const raw = await readBody(req);
       let body;
@@ -430,6 +443,7 @@ const server = http.createServer(async (req, res) => {
         let body;
         try { body = JSON.parse(raw || '{}'); } catch { return sendJson(res, 400, { ok: false, error: 'bad json' }); }
         return sendJson(res, 200, await adapterFetch('/api/style/' + styleAction[1], {
+          ...(styleAction[1] === 'learn' ? { signal:AbortSignal.timeout(130000) } : {}),
           method: 'POST',
           body: JSON.stringify(body),
         }));

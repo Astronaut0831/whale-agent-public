@@ -54,7 +54,13 @@ test('chat agent gets global allowlist and Hermes prompt sections removed', () =
   handlers['agent/created']({ agent });
 
   assert.deepEqual(restricted[0], {
-    allow: ['web_search', 'web_fetch', 'present', 'read_image'],
+    allow: [
+      'web_search', 'web_fetch', 'present', 'read_image',
+      'mcp__aimodels__comfy_status', 'mcp__aimodels__ensure_comfyui',
+      'mcp__aimodels__generate_image', 'mcp__aimodels__edit_image',
+      'mcp__aimodels__img2img', 'mcp__aimodels__face_swap',
+      'mcp__aimodels__text_to_speech',
+    ],
   });
   assert.match(fs.readFileSync(files.guardLogFile, 'utf8'), /chat session guarded/);
   assert.equal(sections.length, 1);
@@ -83,4 +89,16 @@ test('ordinary agent is not restricted', () => {
   apply({ on: (name, cb) => { handlers[name] = cb; } }, files);
   handlers['agent/created']({ agent });
   assert.equal(restricted, 0);
+});
+
+test('only the owner target gets local project inspection', () => {
+  const files = makeFiles({ runtime: { guiSessionId: 'main-chat' }, chats: { 'g@chatroom': 'group-chat' } });
+  const handlers = {};
+  apply({ on: (name, cb) => { handlers[name] = cb; } }, { ...files, scope: 'gui:whale' });
+  for (const id of ['main-chat', 'group-chat', 'dev']) {
+    const names = [];
+    const ctx = { tools: { restrict() {}, register: tool => names.push(tool.name) }, on() {} };
+    handlers['agent/created']({ agent: { session: { id }, ctx } });
+    assert.equal(names.includes('whale_project'), id === 'main-chat');
+  }
 });

@@ -18,18 +18,20 @@ export function createGroupHistory(file, { limit = 40 } = {}) {
       }
     } catch { /* ignore */ }
   };
-  const load = (chatId, n = limit) => {
+  const load = (chatId, n = limit, platform = '') => {
     try {
       if (!fs.existsSync(file)) return [];
       return fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean)
         .map((l) => { try { return JSON.parse(l); } catch { return null; } })
         .filter((x) => x && String(x.chatId) === String(chatId))
+        .filter(x => !platform || x.platform === platform || (!x.platform &&
+          (platform === 'qq' ? /^\d+$/.test(String(chatId)) : /@chatroom$/.test(String(chatId)))))
         .slice(-n);
     } catch { return []; }
   };
-  const observe = ({ chatId, role, text, name = '', uid = '', msgId = '', ts = Date.now(), imagePath = '', mime = '' }) => {
+  const observe = ({ platform = '', chatId, role, text, name = '', uid = '', msgId = '', ts = Date.now(), imagePath = '', mime = '' }) => {
     append({
-      chatId: String(chatId), role, text: String(text || ''), name: String(name || ''), uid: String(uid || ''),
+      platform, chatId: String(chatId), role, text: String(text || ''), name: String(name || ''), uid: String(uid || ''),
       msgId: String(msgId || ''), ts: Number(ts) || Date.now(),
       imagePath: String(imagePath || ''), mime: String(mime || ''),
     });

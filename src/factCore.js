@@ -8,6 +8,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const memories = require('./memories');
+const { readFacts } = require('./memory-write');
+const { writeFileAtomic } = require('./atomic-write');
+const { evidenceMode } = require('./memory-evidence');
 const { readEpisodes } = require('../tools/episode-runtime');
 const { bestSpan } = require('./quoteSpan');
 const { contextForEpisode } = require('./episode-context');
@@ -17,31 +20,31 @@ const STATE_FILE = 'memory-fact-state.json';
 const DEFAULT_BATCH = 12;
 
 function readState(dataDir) {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(dataDir, STATE_FILE), 'utf8')) || { byScope: {} };
-  } catch {
-    return { byScope: {} };
-  }
+  const state = require('./memory-restore').read(dataDir, STATE_FILE, { byScope: {} });
+  if (!state?.byScope || typeof state.byScope !== 'object' || Array.isArray(state.byScope)) throw new Error('invalid fact cursor');
+  return state;
 }
 
 function saveState(dataDir, state) {
-  try {
-    fs.mkdirSync(dataDir, { recursive: true });
-    fs.writeFileSync(path.join(dataDir, STATE_FILE), JSON.stringify(state, null, 1), 'utf8');
-  } catch { /* best effort */ }
+  writeFileAtomic(path.join(dataDir, STATE_FILE), JSON.stringify(state, null, 1));
 }
 
 function clip(value, max) {
   return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
-function parseFacts(raw) {
+function parseFacts(raw, strict = false) {
   const text = String(raw || '').trim();
   const m = text.match(/\[[\s\S]*\]/);
-  if (!m) return [];
+  if (!m) {
+    if (strict) throw new Error('invalid extraction');
+    return [];
+  }
   try {
     const arr = JSON.parse(m[0]);
-    return (Array.isArray(arr) ? arr : []).map((x) => ({
+    if (strict && arr.some(x => typeof x?.fact !== 'string' || clip(x.fact, 80).length < 4
+      || !Number.isInteger(x.msg))) throw new Error('invalid fact row');
+    return arr.map((x) => ({
       fact: clip(x && x.fact, 80),
       importance: Number(x && x.importance),
       about: ['user', 'her', 'relation', 'other'].includes(String(x && x.about)) ? String(x.about) : 'other',
@@ -68,6 +71,7 @@ function parseFacts(raw) {
       })(),
     })).filter((x) => x.fact.length >= 4);
   } catch {
+    if (strict) throw new Error('invalid extraction');
     return [];
   }
 }
@@ -87,6 +91,8 @@ const EXTRACT_SYSTEM = [
   'sensitivity：normal=普通；private=私人但可转述；secret=秘密；third_party=第三方隐私；explicit_no=明确禁止外传。',
   '只把长期稳定、以后还会用到的核心事实标 subject=owner/whale/relationship；群内临时/第三人用 group/other + scope。',
   '群聊里来源不确定的内容不得标 owner；宁可 scope。',
+  'msg 必须填写事实来源的消息编号。speaker 指实际说话的一方，转述他人时用 quoted。不要把她说的话当作用户自述。',
+  '临时情绪和一时的喜好不代表稳定偏好。计划、已经完成和取消分别记录。没有值得记忆的事实返回 []。',
   'kind：gift / promise / relation / preference / event / boundary / fact。',
   '输出 JSON 数组，不要解释，字段示例：',
   '[{"fact":"一句能在输入中找到依据的事实","importance":9,"about":"relation","subject":"relationship","audience":"owner","polarity":"positive","modality":"asserted","speaker":"owner","sensitivity":"normal","kind":"gift","msg":1,"affect":{"valence":-1,"arousal":0.8,"selfRelevance":0.7}}]',
@@ -108,10 +114,13 @@ async function extractBatch(llm, batch, offset) {
     maxTokens: 3000,
     skipGovernor: true,
   });
-  return parseFacts(reply).map((f) => ({
-    ...f,
-    msg: f.msg > batch.length ? f.msg - offset : f.msg,
-  }));
+  const parsed = parseFacts(reply, true);
+  if (!parsed.length && !/^\s*(?:```(?:json)?\s*)?\[\s*\](?:\s*```)?\s*$/i.test(String(reply))) throw new Error('invalid extraction');
+  return parsed.map(f => {
+    const msg = f.msg - offset;
+    if (!Number.isInteger(msg) || msg < 1 || msg > batch.length) throw new Error('invalid source message');
+    return { ...f, msg };
+  });
 }
 
 function isRetryableFactError(error) {
@@ -125,11 +134,12 @@ async function extractBatchWithRetry(llm, batch, offset, {
   maxAttempts = 4, retryBaseMs = 500,
 } = {}) {
   let lastError = null;
+  let attempts = 0;
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
+      attempts++;
       const facts = await extractBatch(llm, batch, offset);
-      if (facts.length) return { facts, attempts: attempt + 1 };
-      lastError = new Error('empty extraction');
+      return { facts, attempts: attempt + 1 };
     } catch (error) {
       lastError = error;
       // Back off only for transport/timeout/rate-limit failures. A permanent
@@ -141,37 +151,32 @@ async function extractBatchWithRetry(llm, batch, offset, {
       await sleep(Math.min(8000, retryBaseMs * (2 ** attempt)) + jitter);
     }
   }
-  return { facts: [], attempts: maxAttempts, error: lastError };
-}
-
-function dedupeNear(scope) {
-  const facts = memories.listFacts(scope).filter((x) => x && x.id && x.text);
-  let merged = 0;
-  for (let i = 0; i < facts.length; i += 1) {
-    for (let j = i + 1; j < facts.length; j += 1) {
-      const a = facts[i];
-      const b = facts[j];
-      if (!a.id || !b.id || String(a.about || '') !== String(b.about || '')) continue;
-      const ab = memories.keywordScore(a.text, b.text);
-      const ba = memories.keywordScore(b.text, a.text);
-      // Narrow rule: only near-identical wording with the same subject bucket.
-      if (Math.min(ab, ba) < 0.7 || (ab + ba) / 2 < 0.8) continue;
-      const drop = String(a.text).length < String(b.text).length ? a : b;
-      const keep = drop === a ? b : a;
-      if (memories.supersedeById(scope, drop.id, 'fact-pass-near-duplicate', keep.id)) merged += 1;
-    }
-  }
-  return merged;
+  return { facts: [], attempts, error: lastError };
 }
 
 async function writeFacts({ dataDir, scope, facts, batch, embedUrl, isOwnerScope = null, config = {} }) {
   if (!facts.length) return { added: 0, merged: 0 };
   memories.setDataDir(dataDir);
-  const norm = (x) => String(x || '').replace(/[\s，。！？、；：""''（）()【】\[\]·…—]/g, '');
-  const known = new Set((memories.listFacts(scope) || []).map((x) => norm(x.text)));
-  facts = facts.filter((f) => {
-    const key = norm(f.fact);
-    if (!key || known.has(key)) return false;
+  const isGroupScope = String(scope).includes(':g:');
+  const ownerScope = !isGroupScope && (scope === 'gui:whale' || Boolean(isOwnerScope && isOwnerScope(scope)));
+  const existing = readFacts(dataDir).sessions[scope]?.items || [];
+  const identity = (text, episode, speaker, modality, subject) =>
+    JSON.stringify([memories.normText(text), episode, speaker, modality, subject]);
+  const known = new Set(existing.filter(f => (f.state || 'active') === 'active')
+    .map(f => identity(f.text, f.episodeId, f.speaker, f.modality, f.subjectId)));
+  facts = facts.filter(f => {
+    const ep = batch[f.msg - 1];
+    if (!ep || ep.scope !== scope) throw new Error('invalid evidence scope');
+    if (f.speaker === 'owner' && !ownerScope) f.speaker = 'unknown';
+    const source = f.speaker === 'whale' ? String(ep.assistant || '').trim() : cleanUserText(ep.user);
+    if (!source) throw new Error('missing evidence side');
+    f.modality = evidenceMode(source, f.modality);
+    const subject = ownerScope && f.subject ? f.subject : f.about === 'her' ? 'whale'
+      : ownerScope && f.about === 'user' ? 'owner' : ownerScope && f.about === 'relation' ? 'relationship'
+        : isGroupScope ? 'group' : 'other';
+    f.resolvedSubject = subject;
+    const key = identity(f.fact, ep.id, f.speaker, f.modality, subject);
+    if (known.has(key)) return false;
     known.add(key);
     return true;
   });
@@ -179,7 +184,7 @@ async function writeFacts({ dataDir, scope, facts, batch, embedUrl, isOwnerScope
   const texts = facts.map((f) => f.fact);
   const importances = facts.map((f) => Math.max(0, Math.min(1, Number(f.importance) / 10 || 0.5)));
   const provenances = facts.map((f) => {
-    const ep = batch[f.msg - 1] || batch[0] || {};
+    const ep = batch[f.msg - 1];
     return {
       from: String(ep.id || ''),
       to: String(ep.id || ''),
@@ -193,14 +198,16 @@ async function writeFacts({ dataDir, scope, facts, batch, embedUrl, isOwnerScope
     };
   });
   const evidences = facts.map((f) => {
-    const ep = batch[f.msg - 1] || batch[0] || {};
-    const epUser = cleanUserText(ep.user);
+    const ep = batch[f.msg - 1];
+    const epUser = f.speaker === 'whale' ? String(ep.assistant || '').trim() : cleanUserText(ep.user);
     const span = bestSpan(f.fact, epUser);
     const quote = span.text || clip(epUser, 240);
     const quoteVerified = Boolean(span.text && span.score > 0);
     const ids = ep.id ? [String(ep.id)] : [];
     return {
       quote,
+      eventAt: Number(ep.ts) || 0,
+      evidenceSide: f.speaker === 'whale' ? 'assistant' : 'user',
       quoteSpan: span.text ? { start: span.start, end: span.end } : null,
       msgIds: ids,
       confidence: 0.8,
@@ -210,16 +217,8 @@ async function writeFacts({ dataDir, scope, facts, batch, embedUrl, isOwnerScope
       quoteVerified,
     };
   });
-  const contexts = facts.map((f) => contextForEpisode(batch[f.msg - 1] || batch[0] || { scope, ts: Date.now() }));
-  const isGroupScope = String(scope).includes(':g:');
-  const ownerScope = String(scope) === 'gui:whale' || Boolean(isOwnerScope && isOwnerScope(scope));
-  const subjects = facts.map((f) => {
-    if (f.subject && ownerScope && !isGroupScope) return f.subject;
-    if (f.about === 'her') return 'whale';
-    if (f.about === 'user' && ownerScope) return 'owner';
-    if (f.about === 'relation' && ownerScope) return 'relationship';
-    return isGroupScope ? 'group' : 'other';
-  });
+  const contexts = facts.map(f => contextForEpisode(batch[f.msg - 1]));
+  const subjects = facts.map(f => f.resolvedSubject);
   const polarities = facts.map((f) => f.polarity || 'positive');
   const modalities = facts.map((f) => f.modality || 'asserted');
   const speakers = facts.map((f) => f.speaker || 'unknown');
@@ -234,7 +233,6 @@ async function writeFacts({ dataDir, scope, facts, batch, embedUrl, isOwnerScope
   const wrote = await memories.addMany(scope, texts, {
     embedUrl,
     source: 'fact-pass',
-    eventAt: Number((batch[batch.length - 1] || {}).ts) || 0,
     importances,
     provenances,
     evidences,
@@ -247,12 +245,6 @@ async function writeFacts({ dataDir, scope, facts, batch, embedUrl, isOwnerScope
     speakers,
     sensitivities,
   });
-  // Cheap, conservative merge of near-identical facts (still preserves evidence).
-  try {
-    // P1 模式分离：写入阶段不合并；P2 由离线 Reconciler 生成冲突候选。
-    wrote.merged = Number(wrote.merged || 0);
-    wrote.conflicts = 0;
-  } catch { /* offline review is best effort */ }
   return wrote;
 }
 
@@ -260,7 +252,21 @@ async function writeFacts({ dataDir, scope, facts, batch, embedUrl, isOwnerScope
  * 从 episode 抽取 fact。
  * selectedEpisodes 非空时做定向回填；否则按 cursor 处理 pending。
  */
-async function runFactPass({
+const activePasses = new Set();
+
+async function runFactPass(options = {}) {
+  const dir = path.resolve(options.dataDir || '.');
+  const key = process.platform === 'win32' ? dir.toLowerCase() : dir;
+  if (activePasses.has(key)) return { busy: true, scopes: [], facts: 0, added: 0, merged: 0 };
+  activePasses.add(key);
+  try {
+    return await extractPending(options);
+  } finally {
+    activePasses.delete(key);
+  }
+}
+
+async function extractPending({
   dataDir,
   llm,
   config = {},
@@ -275,6 +281,7 @@ async function runFactPass({
   retryBaseMs = Number((config.memory || {}).factRetryBaseMs) || 500,
 } = {}) {
   if (!llm || llm.isMock) return { scopes: [], facts: 0, added: 0, merged: 0 };
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1) throw new Error('invalid batch size');
   const episodes = selectedEpisodes || readEpisodes(path.join(dataDir, 'memory-episodes.jsonl'));
   const state = readState(dataDir);
   const byScope = new Map();
@@ -287,23 +294,27 @@ async function runFactPass({
   }
   const result = { scopes: [], facts: 0, added: 0, merged: 0 };
   let batches = 0;
-  for (const [scope, list] of byScope) {
+  // Give untouched scopes a turn even if earlier batches keep failing.
+  const lastRun = scope => Math.max(state.byScope[scope]?.lastFailAt || 0, state.byScope[scope]?.lastOkAt || 0);
+  for (const [scope, list] of [...byScope].sort(([a], [b]) => lastRun(a) - lastRun(b))) {
     if (batches >= maxBatches) break;
     const entry = state.byScope[scope] || {};
     const cursor = Number(entry.factUpTo) || 0;
-    const pending = selectedEpisodes ? list : list.filter((e) => Number(e.ts) > cursor);
+    const seen = new Set(entry.factAtIds || []);
+    const pending = (selectedEpisodes ? list : list.filter(e => Number(e.ts) > cursor ||
+      (Number(e.ts) === cursor && seen.size && !seen.has(e.id)))).sort((a, b) => a.ts - b.ts);
     if (!pending.length) continue;
     let failed = 0;
     for (let i = 0; i < pending.length && batches < maxBatches; i += batchSize) {
       const batch = pending.slice(i, i + batchSize);
       const extracted = await extractBatchWithRetry(llm, batch, i, { maxAttempts, retryBaseMs });
       const facts = extracted.facts;
-      if (!facts.length) {
+      if (extracted.error) {
         failed += 1;
         const errorText = String((extracted.error && (extracted.error.message || extracted.error.code)) || 'empty extraction');
         state.byScope[scope] = {
-          ...entry,
-          factUpTo: cursor,
+          ...state.byScope[scope],
+          factUpTo: state.byScope[scope]?.factUpTo || cursor,
           lastError: errorText.slice(0, 160),
           lastFailAt: Date.now(),
           failedBatches: Number(entry.failedBatches || 0) + 1,
@@ -311,7 +322,7 @@ async function runFactPass({
         if (updateCursor) saveState(dataDir, state);
         console.error('[fact-pass] extract failed after ' + extracted.attempts + ' attempts: ' + errorText);
         batches += 1;
-        continue;
+        break;
       }
       const wrote = await writeFacts({ dataDir, scope, facts, batch, embedUrl, isOwnerScope, config });
       result.facts += facts.length;
@@ -319,9 +330,13 @@ async function runFactPass({
       result.merged += wrote.merged || 0;
       if (updateCursor) {
         const last = batch[batch.length - 1];
+        const previous = state.byScope[scope] || {};
+        const until = Math.max(Number(previous.factUpTo) || 0, Number(last.ts) || 0);
+        const ids = Number(previous.factUpTo) === until ? previous.factAtIds || [] : [];
         state.byScope[scope] = {
           ...entry,
-          factUpTo: Math.max(cursor, Number(last.ts) || 0),
+          factUpTo: until,
+          factAtIds: [...new Set([...ids, ...batch.filter(e => Number(e.ts) === until).map(e => e.id)])],
           factAt: Date.now(),
           lastError: '',
           lastOkAt: Date.now(),
@@ -348,7 +363,8 @@ function initializeFactCursors(dataDir) {
   let changed = false;
   for (const [scope, latest] of byScope) {
     const entry = state.byScope[scope] || {};
-    if (Number(entry.factUpTo) > 0) continue;
+    // A failed first batch owns a zero cursor. Restart must retry it.
+    if (entry.factUpTo != null || entry.lastFailAt) continue;
     state.byScope[scope] = { factUpTo: latest, factAt: Date.now(), initialized: true };
     changed = true;
   }

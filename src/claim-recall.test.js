@@ -42,3 +42,18 @@ test('scored claim recall abstains on irrelevant claims', () => {
   const r = recallClaimsScored(unrelated, { scope: 'gui:whale', query: '火星殖民计划', qv: Float32Array.from([1, 0]), factsById, isMaster: true });
   assert.deepEqual(r, []);
 });
+
+test('fact lifecycle vetoes derived claims before topK without resurrecting earlier versions', () => {
+  const row = (id) => ({ ...claims[0], id: 'clm_' + id, extractorVersion: 'v0-shadow', recordedAt: 1 });
+  const candidates = ['absent', 'deleted', 'old', 'wrong', 'redacted', 'versioned', 'ok'].map(row);
+  candidates.push({ ...row('versioned'), factId: 'versioned', id: 'clm_versioned_v2', recordedAt: 2, status: 'retracted' });
+  const factsById = new Map([
+    ['deleted', { state: 'deleted' }], ['old', { state: 'superseded' }],
+    ['wrong', { state: 'active', origin: { session: 'qq:g:other' } }],
+    ['redacted', { redactedText: true }], ['versioned', { state: 'active' }], ['ok', { state: 'active' }],
+  ]);
+  for (const recall of [recallClaims, recallClaimsScored]) {
+    const hit = recall(candidates, { scope: 'gui:whale', query: '蓝色', factsById, limit: 1 });
+    assert.deepEqual(hit.map(x => x.id), ['clm_ok']);
+  }
+});

@@ -288,3 +288,33 @@ test('auto fact context injects only for target chat', async () => {
   const miss = await handlers['system-prompt/assemble']({}, { agent: other }, next);
   assert.ok(!miss.contexts.some((x) => x.name === 'whale:auto-facts'));
 });
+
+test('auto recall uses this cycle, survives a control marker and handles a resumed GUI agent', async t => {
+  const { writePromptContext, appendPromptContext } = await import('../../platform-adapter/lib/prompt-context-store.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-turn-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'prompt-context-ready'), '1');
+  const events = {};
+  const queries = [];
+  const sid = 'resumed-test';
+  const agent = { session: { id: sid, deriveMessages: () => [{ role: 'user', content: '上一轮' }] } };
+  apply({ on: (event, fn) => { events[event] = fn; } }, {
+    targetSessionId: sid, scope: 'gui:whale', promptContextDir: path.join(dir, 'prompt-context'),
+    fetchImpl: async (_, opts) => {
+      queries.push(JSON.parse(opts.body).query);
+      return { ok: true, json: async () => ({ items: [] }) };
+    },
+  });
+  const run = () => events['system-prompt/assemble']({}, { agent }, async () => ({ contexts: [] }));
+  const claim = content => events['agent/inbox/claimed']({ agent, message: { role: 'user', content } });
+  claim('GUI当前消息');
+  await run();
+  writePromptContext(dir, sid, '对话来源', { recallQuery: '我才大一欸' });
+  appendPromptContext(dir, sid, '控制标志');
+  claim('群聊背景\n上一条');
+  const out = await run();
+  assert.match(out.contexts[0].text, /对话来源[\s\S]*控制标志/);
+  claim('嗯嗯');
+  await run();
+  assert.deepEqual(queries, ['GUI当前消息', '我才大一欸']);
+});
