@@ -13,9 +13,11 @@ test('quote pending resolves by text and consumes once', () => {
 });
 
 test('quote pending resolves by time and maps gui scope to the active chat', () => {
-  const q = createQuotePending({ now: () => 5000, getLastActiveChat: () => ({ platform: 'wechat', chatId: 'wx1', chatType: 'private' }) });
-  q.observe({ platform: 'wechat', chatType: 'private', chatId: 'wx1', msgId: 'w1', name: '主人', text: '第一句', ts: 1000 });
-  q.observe({ platform: 'wechat', chatType: 'private', chatId: 'wx1', msgId: 'w2', name: '主人', text: '第二句', ts: 2000 });
-  assert.equal(q.set({ scope: 'gui:whale', time: '1970-01-01 08:00:01' }).msgId, 'w1');
+  // Quote timestamps are displayed in the host's local time zone.
+  const start = new Date(2026, 0, 15, 8, 0, 0).getTime();
+  const q = createQuotePending({ now: () => start + 5000, getLastActiveChat: () => ({ platform: 'wechat', chatId: 'wx1', chatType: 'private' }) });
+  q.observe({ platform: 'wechat', chatType: 'private', chatId: 'wx1', msgId: 'w1', name: '主人', text: '第一句', ts: start + 1000 });
+  q.observe({ platform: 'wechat', chatType: 'private', chatId: 'wx1', msgId: 'w2', name: '主人', text: '第二句', ts: start + 2000 });
+  assert.equal(q.set({ scope: 'gui:whale', time: '2026-01-15 08:00:01' }).msgId, 'w1');
   assert.equal(q.take('wechat', 'private', 'wx1').msgId, 'w1');
 });
